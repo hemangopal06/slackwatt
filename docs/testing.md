@@ -87,8 +87,8 @@ with it, so the limit is now on the step.
 The rehearsals missed one case, and it came up the same day. The two scheduled runs did not start. A run that never starts cannot raise
 an alarm, and the website would have gone on saying that no day was missed, because it counted only when the job rebuilt it. The forecast
 for the 23rd was started by hand, nine hours before that day began. GitHub's 17:20 run did come in the end, at 21:57. The website now
-counts the days when it is opened, and the job has [a timer of its own](operations.md#the-timer). That was rehearsed as well, with copies
-on a test branch:
+counts the days when it is opened, and the job has [a timer of its own](operations.md#the-timer). That was rehearsed as well, with
+[copies on a test branch](https://github.com/hemangopal06/slackwatt/actions?query=branch%3Atest%2Ftimer):
 
 | What was done | What happened |
 | --- | --- |
