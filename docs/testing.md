@@ -84,10 +84,22 @@ Nobody watches the daily job, so its bad days were rehearsed on GitHub on 22 Dec
 The time limit used to sit on the whole job. GitHub cancels a job that goes over its limit, and the step that raises the alarm
 with it, so the limit is now on the step.
 
-The rehearsals missed one case, and it came up the same day. GitHub started neither of the two scheduled runs. A run that never starts
-cannot raise an alarm, and the website would have gone on saying that no day was missed, because it counted only when the job rebuilt
-it. The forecast for the 23rd was started by hand, nine hours before that day began. The job now has [five starts](operations.md#when-something-goes-wrong),
-and the website counts the days when it is opened.
+The rehearsals missed one case, and it came up the same day. The two scheduled runs did not start. A run that never starts cannot raise
+an alarm, and the website would have gone on saying that no day was missed, because it counted only when the job rebuilt it. The forecast
+for the 23rd was started by hand, nine hours before that day began. GitHub's 17:20 run did come in the end, at 21:57. The website now
+counts the days when it is opened, and the job has [a timer of its own](operations.md#the-timer). That was rehearsed as well, with copies
+on a test branch:
+
+| What was done | What happened |
+| --- | --- |
+| A copy ran with a wait of one minute | Ten runs followed each other, each started by the one before, 70 to 86 seconds apart |
+| The wait was removed | GitHub ended the run that was waiting. A new one said what was missing and stopped, without starting another |
+| Two copies were started at once | The second stood in line, and was canceled when the first started its successor. One chain was left |
+| A copy looked for a page that does not exist | It started the daily job. That found the forecast on record, changed nothing, saw that no timer was running, and started the real one |
+| The timer was switched off and on with the commands in the manual | Both worked. GitHub refuses to start a workflow that is switched off |
+
+GitHub's machines also showed a mistake that the tests on a laptop had missed. Their `date` command ignores a short name for the time zone,
+so in the evening the timer would have asked for the wrong day. The tests now use the `date` of the machine they run on.
 
 ## Speed
 

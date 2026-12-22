@@ -77,6 +77,7 @@ gh workflow run timer.yml
 ```
 
 Without it the runs would start each other without end. The timer therefore stops with an error if the wait is shorter than an hour.
+Changing the setting ends the run that is waiting, so start the timer again afterwards.
 
 | To | Do |
 | --- | --- |
