@@ -16,6 +16,7 @@ jobs:
       - run: uv run pytest -n auto --cov=slackwatt --cov-report=term
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults: { run: { working-directory: web } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -30,8 +31,11 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run e2e
+      # Playwright's image holds all three browsers and the 190 packages they need, which can take many minutes to install.
+      - run: >
+          docker run --rm --init --ipc=host --user "$(id -u)" -e CI -e HOME=/tmp -v "$PWD:/web" -w /web
+          "mcr.microsoft.com/playwright:v$(node -p "require('@playwright/test/package.json').version")-noble"
+          npm run e2e
   image:
     runs-on: ubuntu-latest
     steps:
