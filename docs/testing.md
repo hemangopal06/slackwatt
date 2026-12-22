@@ -2,10 +2,11 @@
 
 ```sh
 uv run pytest -n auto                          # 124 tests; no downloads needed
-cd web && npm test                             # 24 unit tests of the browser code
-npm run build && npm run e2e                   # 13 browser tests, each at desktop and phone size; needs `slackwatt export` first
+cd web && npm test                             # 25 unit tests of the browser code
+npm run build && npm run e2e                   # 14 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
-uv run python scripts/mutate.py                # 68 deliberate bugs
+uv run python scripts/mutate.py                # 68 deliberate bugs in the Python code
+uv run python scripts/mutate_web.py            # 37 in the website; needs what the browser tests need
 uv run python scripts/benchmark.py             # needs the model bundle and the data
 ```
 
@@ -64,10 +65,10 @@ One browser test had the same weakness. It compared the width of the page with t
 window grows with the page, so the test could not fail there, and on narrow screens an opened table of hours did push the page wider. It showed
 when the fault was put back on purpose and the test still passed. It now compares with the width of the layout, at two phone sizes.
 
-The site got the same check when its charts began to move. Of 34 faults planted there, from a calendar that never appears to a readout one
-hour off, the tests first caught 32. They missed a finger sliding over the board being treated as a mouse, because the test only tapped. They
-also missed a drawing that stops one step short in a very tall window, because the test's window was too low to show it. Both tests now catch
-their fault.
+`scripts/mutate_web.py` does the same to the website, since its charts began to move. Its 37 bugs range from a calendar that never appears to
+a readout one hour off. All are caught now. Four got past the tests at least once, because a test was too kind: it tapped the board but never
+slid a finger over it, it looked at a drawing before the page had time to change it, its tallest window was not tall enough, or it turned the
+phone at a moment when the page would have noticed anyway.
 
 ## Does the alarm work?
 

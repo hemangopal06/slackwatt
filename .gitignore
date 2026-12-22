@@ -9,6 +9,7 @@ __pycache__/
 node_modules/
 dist/
 web/test-results/
+web/.mutant-*/
 web/playwright-report/
 record/
 bundle/

@@ -118,7 +118,7 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
 - **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests run in the engines of Chrome, Firefox and
   Safari. They cover phones, accessibility, reduced motion, a tampered ledger and missed days.
-- **By breaking it.** A script plants 68 plausible bugs, one at a time. Each one makes a test fail.
+- **By breaking it.** Two scripts plant 105 plausible bugs, one at a time: 68 in the Python code, 37 in the website. Each one makes a test fail.
 - **For honest numbers.** A test fails if the findings above do not match the output of the study.
 - **From outside.** [`recheck.py`](scripts/recheck.py) recomputes 81 headline figures from the published data, without using any of the
   project's code.
@@ -166,7 +166,7 @@ The test years are used up, so each of these ideas will also be judged on the li
 | --- | --- |
 | `src/slackwatt/` | Pipeline, models, study, API and command line |
 | `web/` | The website (React, TypeScript, DuckDB-WASM) |
-| `tests/`, `scripts/` | Tests, mutation check, benchmarks |
+| `tests/`, `scripts/` | Tests, mutation checks, benchmarks |
 | `docs/`, `results/` | Methods, decisions and every published number |
 | `.github/workflows/` | CI, the daily forecast, deployment |
 
