@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 URL = "https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py"
 RUN_HOURS = (6, 12)  # 12Z is what we use; 06Z is the fallback when a 12Z run is missing.
-SCHEMA = {
+SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
     "station": pl.String,
     "run": pl.Datetime("us"),
     "valid": pl.Datetime("us"),

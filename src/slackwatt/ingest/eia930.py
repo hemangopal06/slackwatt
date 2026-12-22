@@ -67,5 +67,5 @@ def read(paths: Iterable[Path]) -> pl.DataFrame:
         where "Balancing Authority" in (select unnest($codes))
         order by ba, valid
     """  # noqa: S608 - column names are constants; values are bound parameters
-    rel = con.sql(query, params={"files": files, "codes": list(REGIONS)})
-    return rel.pl()
+    out: pl.DataFrame = con.sql(query, params={"files": files, "codes": list(REGIONS)}).pl()
+    return out

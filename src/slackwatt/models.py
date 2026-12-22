@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 import lightgbm as lgb
 import numpy as np
@@ -40,7 +40,7 @@ def usable(df: pl.DataFrame) -> pl.DataFrame:
 class Boosted:
     """One gradient-boosted tree ensemble per quantile, shared by all regions."""
 
-    PARAMS: dict[str, object] = {
+    PARAMS: ClassVar[dict[str, object]] = {
         "objective": "quantile",
         "learning_rate": 0.06,
         "num_leaves": 63,

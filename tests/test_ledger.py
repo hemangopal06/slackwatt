@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from slackwatt.ledger import append, verify
+from slackwatt.ledger import append, digest, verify
 
 
 @pytest.fixture
@@ -31,8 +31,6 @@ def test_editing_a_forecast_is_caught(book: Path) -> None:
 
 
 def test_editing_and_rehashing_is_caught_by_the_next_link(book: Path) -> None:
-    from slackwatt.ledger import digest
-
     p = book / "2026/2026-12-31.json"
     edit(p, regions={"MISO": [1, 2]})
     edit(p, hash=digest(json.loads(p.read_text())))

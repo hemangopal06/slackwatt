@@ -16,7 +16,8 @@ def pinball(y: F64, q: F64) -> F64:
     """Quantile loss, averaged over quantiles, for each row."""
     p = np.asarray(QUANTILES)
     e = y[:, None] - q
-    return np.maximum(p * e, (p - 1) * e).mean(axis=1)
+    loss: F64 = np.maximum(p * e, (p - 1) * e).mean(axis=1)
+    return loss
 
 
 def scores(df: pl.DataFrame, operator: bool = True) -> pl.DataFrame:
@@ -36,7 +37,7 @@ def scores(df: pl.DataFrame, operator: bool = True) -> pl.DataFrame:
             pl.len().alias("hours"),
             (100 * (err / pl.col("demand")).mean()).alias("mape"),
             (100 * (op / pl.col("demand")).mean()).alias("operator_mape"),
-            (100 * pl.col("_pin").mean() / pl.col("demand").mean()).alias("pinball_pct"),
+            (100 * (pl.col("_pin").sum() / pl.col("demand").sum())).alias("pinball_pct"),
             (100 * pl.col("demand").is_between("q05", "q95").mean()).alias("cover90"),
             (100 * (pl.col("demand") > pl.col("q95")).mean()).alias("above95"),
             (100 * (pl.col("demand") > pl.col("q99")).mean()).alias("above99"),
@@ -65,4 +66,4 @@ def diebold_mariano(loss_a: F64, loss_b: F64, lags: int = 7) -> tuple[float, flo
     var = e @ e / n
     for k in range(1, lags + 1):
         var += 2 * (1 - k / (lags + 1)) * (e[k:] @ e[:-k]) / n
-    return float(d.mean()), float(d.mean() / np.sqrt(max(var, 1e-30) / n))
+    return float(d.mean()), float(d.mean() / np.sqrt(max(float(var), 1e-30) / n))

@@ -82,11 +82,11 @@ class Neural:
         sched = torch.optim.lr_scheduler.OneCycleLR(opt, 2e-3, total_steps=steps, pct_start=0.15)
         self.net.train()
         for _ in range(self.epochs):
-            for i in torch.randperm(len(y)).split(self.batch):
+            for i in torch.split(torch.randperm(len(y)), self.batch):
                 e = y[i] - self.net(num[i], cat[i])
                 loss = torch.maximum(q * e, (q - 1) * e).mean()
                 opt.zero_grad(set_to_none=True)
-                loss.backward()
+                loss.backward()  # type: ignore[no-untyped-call]
                 nn.utils.clip_grad_norm_(self.net.parameters(), 1.0)
                 opt.step()
                 sched.step()
@@ -95,5 +95,8 @@ class Neural:
     @torch.no_grad()
     def predict(self, x: pl.DataFrame) -> F32:
         num, cat = self._tensors(x)
-        parts = [self.net(n, c) for n, c in zip(num.split(65536), cat.split(65536), strict=True)]
+        parts = [
+            self.net(n, c)
+            for n, c in zip(torch.split(num, 65536), torch.split(cat, 65536), strict=True)
+        ]
         return torch.cat(parts).numpy()
