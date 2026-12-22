@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 
-from slackwatt.headroom import Headroom, headroom
+from slackwatt.headroom import Headroom, fits, headroom
 
 F64 = npt.NDArray[np.float64]
 
@@ -26,14 +26,14 @@ MARGINS: F64 = np.round(np.concatenate([np.arange(0, 3, 0.1), np.arange(3, 8.01,
 class Trigger:
     """A demand forecast for each hour and the scale its safety margin is measured in."""
 
-    centre: F64
+    center: F64
     scale: F64
 
     def upper(self, margin: float) -> F64:
-        return self.centre + margin * self.scale
+        return self.center + margin * self.scale
 
     def take(self, mask: npt.NDArray[np.bool_]) -> Trigger:
-        return Trigger(self.centre[mask], self.scale[mask])
+        return Trigger(self.center[mask], self.scale[mask])
 
 
 def standard_with_correction(v: float, n: int) -> float:
@@ -49,7 +49,12 @@ def choose_margin(
     strict = standard_with_correction(v, len(demand))
     best_margin, best = float(MARGINS[-1]), Headroom(0.0, 0.0, 0.0, 0.0)
     for m in MARGINS:
-        h = headroom(slack, rho, limit - trigger.upper(float(m)), strict, tol=1.0)
+        called = limit - trigger.upper(float(m))
+        # Both rates only rise with the load, so a margin that fails at the best load so far
+        # cannot beat it. Skipping those changes no result and saves most of the work.
+        if best.load > 0 and not fits(best.load, slack, called, rho, strict):
+            continue
+        h = headroom(slack, rho, called, strict, tol=1.0)
         if h.load > best.load:
             best_margin, best = float(m), h
     return best_margin, best

@@ -141,7 +141,8 @@ def coverage(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs")) -> None:
-    """Score the held-out years and write the website data, the CSVs and docs/results.md."""
+    """Score the held-out years and write the website data, the CSVs, docs/results.md and the
+    results table in the README."""
     demand = pl.read_parquet(lake_dir() / "demand.parquet")
     lim = st.limits(demand)
     cal = calibrate(stored("ensemble"))
@@ -229,6 +230,9 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         t.write_csv(results / f"{name}.csv", float_precision=6)
     docs.mkdir(exist_ok=True)
     (docs / "results.md").write_text(markdown(study, tables), encoding="utf-8", newline="\n")
+    readme = Path("README.md")
+    if readme.exists() and START in (text := readme.read_text(encoding="utf-8")):
+        readme.write_text(fill(text, readme_block(study)), encoding="utf-8", newline="\n")
 
 
 def known_limit(demand: pl.DataFrame, data: list[st.RegionData], years: list[int]) -> pl.DataFrame:
@@ -257,7 +261,7 @@ def choose_terms(
     """Load and margin offered live, chosen on every scored year so far."""
     out = {}
     for d in data:
-        trigger = Trigger(d.model.centre, d.model.scale)
+        trigger = Trigger(d.model.center, d.model.scale)
         margin, best = choose_margin(trigger, d.limit, d.demand)
         out[d.code] = Terms(best.load, margin, *lim[d.code])
     return out
@@ -300,6 +304,32 @@ ARM_NAMES = {
     "model_flat": "Slackwatt median, with the same tuned margin",
     "model_margin": "Slackwatt, with its own hourly margin",
 }
+
+
+START, END = "<!-- results:start -->", "<!-- results:end -->"
+
+
+def readme_block(s: dict[str, Any]) -> str:
+    """The results table in the README. tests/test_docs.py checks that it matches study.json."""
+    rows = [
+        f"| {name} | {s['arms'][arm]['gw']:.1f} | {s['arms'][arm]['share']:.0%} "
+        f"| {s['arms'][arm]['commit_gw']:.1f} | {s['arms'][arm]['commit_hours_over']:.1f} |"
+        for arm, name in ARM_NAMES.items()
+    ]
+    head = (
+        "| The load steps aside based on | Largest load, GW | Of hindsight "
+        "| Load set in advance, GW | Hours over the limit a year |"
+    )
+    return "\n".join([START, head, "| --- | ---: | ---: | ---: | ---: |", *rows, END])
+
+
+def fill(text: str, block: str) -> str:
+    """Replace the generated block inside a hand-written page."""
+    before, _, rest = text.partition(START)
+    _, found, after = rest.partition(END)
+    if not found:
+        raise ValueError(f"{START} ... {END} is missing")
+    return before + block + after
 
 
 def markdown(s: dict[str, Any], t: dict[str, pl.DataFrame]) -> str:
@@ -392,7 +422,7 @@ Mean over the 22 regions. Error columns are percentages; `median mape` is the me
 
 ## Slackwatt against each operator's own day-ahead forecast
 
-A negative Diebold-Mariano statistic favours Slackwatt; beyond 1.96 in size, the difference is
+A negative Diebold-Mariano statistic favors Slackwatt; beyond 1.96 in size, the difference is
 larger than chance at the 5% level. By that test Slackwatt is better in {s["accuracy"]["better"]} regions and worse in
 {s["accuracy"]["worse"]}.
 
@@ -402,7 +432,7 @@ larger than chance at the 5% level. By that test Slackwatt is better in {s["accu
 
 Percentage of outcomes inside the 5-95% range (target 90), above the 95th percentile (target 5) and
 above the 99th (target 1). Hours picked by outcome are expected to miss high, because the picking
-favours hours that beat their forecast; hours picked by forecast have no such excuse.
+favors hours that beat their forecast; hours picked by forecast have no such excuse.
 
 {_table(t["coverage"], cov)}
 

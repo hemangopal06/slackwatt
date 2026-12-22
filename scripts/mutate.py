@@ -22,7 +22,7 @@ MUTATIONS = [
     ("headroom.py", "np.clip(load - np.maximum(slack, 0.0), 0.0, None)", "np.abs(load - slack)", "headroom"),
     ("headroom.py", "drawn > np.maximum(slack, 0.0) + 1e-9", "drawn > slack + 1e-9", "headroom"),
     ("headroom.py", "(month >= 4) & (month <= 10)", "(month >= 5) & (month <= 10)", "headroom study"),
-    ("features.py", "LAGS = (48,", "LAGS = (24,", "leakage"),
+    ("features.py", '(pl.col("day") + pl.duration(days=days))', '(pl.col("day") + pl.duration(days=days - 1))', "leakage"),
     ("features.py", '(pl.col("day") + pl.duration(days=2))', '(pl.col("day") + pl.duration(days=1))', "leakage"),
     ("features.py", '(pl.col("day") - pl.duration(days=1)).alias("issue")', 'pl.col("day").alias("issue")', "leakage"),
     ("calibrate.py", "KNOWN_LAG_DAYS = 2", "KNOWN_LAG_DAYS = 0", "calibrate"),

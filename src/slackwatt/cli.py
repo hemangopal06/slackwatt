@@ -45,7 +45,7 @@ def ingest(first_year: int = 2016, weather_from: int = 2018) -> None:
 
 
 @app.command()
-def features(through: Annotated[datetime, typer.Option(formats=["%Y-%m-%d"])]) -> None:
+def features(through: Annotated[datetime, typer.Argument(formats=["%Y-%m-%d"])]) -> None:
     """Build the point-in-time feature table."""
     from slackwatt.backtest import dataset
 

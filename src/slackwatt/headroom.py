@@ -5,7 +5,7 @@ capacity in each hour is the slack, S = limit - demand. Whatever part of L does 
 curtailed. Headroom is the largest L whose curtailment stays within an energy budget.
 
 With hindsight the load curtails exactly max(0, L - S). In practice it must commit ahead of
-time from a forecast, and it then breaks the limit whenever realised slack is below what it was
+time from a forecast, and it then breaks the limit whenever realized slack is below what it was
 told. So a forecast-triggered headroom has two constraints: the energy budget `rho`, and the
 share of hours `v` in which the limit may be exceeded. Definitions follow Norris et al. (2025)
 for the hindsight case and Zhang (2026) for the non-anticipative one.
@@ -35,6 +35,11 @@ def exceedance_rate(load: float, called: Array, slack: Array) -> float:
     """
     drawn = np.minimum(load, np.maximum(called, 0.0))
     return float(np.mean(drawn > np.maximum(slack, 0.0) + 1e-9))
+
+
+def fits(load: float, slack: Array, called: Array, rho: float, v: float) -> bool:
+    """Whether a load that follows `called` meets the budget `rho` and the standard `v`."""
+    return curtailment_rate(load, called) <= rho and exceedance_rate(load, called, slack) <= v
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,10 +79,8 @@ def headroom(
     if np.isnan(slack).any() or np.isnan(use).any():
         raise ValueError("slack and called must not contain missing values")
 
-    def ok(load: float) -> bool:
-        return curtailment_rate(load, use) <= rho and exceedance_rate(load, use, slack) <= v
-
-    load = _largest(ok, max(float(use.max()), 1.0) * 2, tol)
+    top = max(float(use.max()), 1.0) * 2
+    load = _largest(lambda x: fits(x, slack, use, rho, v), top, tol)
     return Headroom(
         load=load,
         curtailed=curtailment_rate(load, use),

@@ -1,6 +1,6 @@
 # Data
 
-| Source | What | Licence and access |
+| Source | What | License and access |
 | --- | --- | --- |
 | [EIA Form 930](https://www.eia.gov/electricity/gridmonitor/about) | Hourly demand and each operator's own day-ahead demand forecast, 2016 onwards | US government work, public domain, no key |
 | [Iowa Environmental Mesonet, MOS archive](https://mesonet.agron.iastate.edu/mos/) | National Weather Service GFS MOS station forecasts, as issued, 2018 onwards | Free; requests are made one at a time to be fair to a university service |
@@ -10,7 +10,7 @@ weather archive.
 
 ## Regions
 
-The 22 balancing authorities studied by Norris et al. (2025): seven organised markets, eight utilities in the
+The 22 balancing authorities studied by Norris et al. (2025): seven organized markets, eight utilities in the
 Southeast and seven in the West. Each has a time zone and between one and seven weather stations with rough population
 weights, in [`regions.py`](../src/slackwatt/regions.py). The weights were set by hand before any model was fitted and
 never tuned.
@@ -42,5 +42,5 @@ merits. It moved the totals from slightly above the published ones to slightly b
 ## The feature table
 
 One row per region and hour of the target day, 1.7 million rows. The inputs are the calendar; temperature, dew
-point, wind, cloud and degree hours, with recent averages; demand from two to 28 days earlier, and the operator's past forecasts and errors.
+point, wind, cloud and degree hours, with recent averages; demand from two to 28 days earlier at the same local hour, and the operator's past forecasts and errors.
 [methods.md](methods.md) gives the exact cut-off for each.

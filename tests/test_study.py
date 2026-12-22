@@ -61,7 +61,7 @@ def test_a_perfect_forecast_recovers_hindsight() -> None:
 def test_margins_ignore_the_year_being_judged() -> None:
     a = region(0.02)
     b = region(0.02)
-    b.model.centre[b.year == 2023] *= 0.8  # a forecast gone badly wrong, but only in 2023
+    b.model.center[b.year == 2023] *= 0.8  # a forecast gone badly wrong, but only in 2023
     (ma,), (mb,) = (
         study.run([d], [2023]).filter(pl.col("arm") == "model_margin")["margin"].to_list()
         for d in (a, b)

@@ -41,11 +41,11 @@ export function Method({ study }: { study: Study }) {
         <div className="limits" style={{ marginTop: "1rem" }}>
           <p>
             <b>Peak demand is one constraint of many.</b> Whether a site can connect also depends on nearby
-            lines and substations, on spare generation, and on market rules. None of those are modelled.
+            lines and substations, on spare generation, and on market rules. None of those are modeled.
           </p>
           <p>
             <b>The loads are hypothetical.</b> No data center follows these instructions. Each grid is given
-            one load on its own, with no effect on its neighbours or on prices.
+            one load on its own, with no effect on its neighbors or on prices.
           </p>
           <p>
             <b>The limit is a stand-in.</b> It is the highest demand recorded in the same season since 2016,

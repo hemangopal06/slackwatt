@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import type { Call, RegionMeta } from "../lib/data";
 import { clock, num } from "../lib/format";
+import { useWidth } from "../lib/useWidth";
+import { Scroll } from "./Scroll";
 
-const W = 900;
 const H = 270;
 const M = { left: 58, right: 12, top: 16, bottom: 26 };
 
@@ -18,6 +19,8 @@ export function ticks(lo: number, hi: number, n = 4): number[] {
 
 export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
   const [at, setAt] = useState<number>();
+  const frame = useRef<HTMLDivElement>(null);
+  const W = useWidth(frame, 900);
   const box = useRef<SVGSVGElement>(null);
   const n = call.hours.length;
   const actual = call.demand?.some((d) => d !== null) ? call.demand : undefined;
@@ -53,7 +56,7 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
           </span>
         )}
       </div>
-      <div className="chart">
+      <div className="chart" ref={frame}>
         <svg
           ref={box}
           viewBox={`0 0 ${W} ${H}`}
@@ -73,7 +76,7 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
           ))}
           {call.hours.map((h, i) =>
             i % 6 === 0 ? (
-              <text key={h} x={x(i)} y={H - 6} textAnchor={i === 0 ? "start" : "middle"}>
+              <text key={h} x={x(i)} y={H - 6} textAnchor="middle">
                 {clock(h, meta.tz)}
               </text>
             ) : null,
@@ -87,7 +90,7 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
             strokeWidth="1.5"
             strokeDasharray="6 4"
           />
-          <text x={W - M.right} y={y(call.limit) - 6} textAnchor="end">
+          <text x={W - M.right} y={y(call.limit) - 7} textAnchor="end" className="over">
             seasonal record {num(call.limit)} MW
           </text>
           <path d={band} fill="var(--teal)" opacity="0.14" />
@@ -144,7 +147,7 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
       </div>
       <details>
         <summary>Table of hours</summary>
-        <div className="scroll">
+        <Scroll label="Hourly forecast">
           <table className="data">
             <thead>
               <tr>
@@ -169,7 +172,7 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </Scroll>
       </details>
     </>
   );

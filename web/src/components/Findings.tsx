@@ -1,6 +1,9 @@
+import { useRef } from "react";
 import type { RegionMeta, RegionResult, Study } from "../lib/data";
 import { num, pct } from "../lib/format";
 import { REPO } from "../lib/repo";
+import { useWidth } from "../lib/useWidth";
+import { Scroll } from "./Scroll";
 
 const ARMS: { id: string; label: string; tone: string }[] = [
   { id: "hindsight", label: "Perfect hindsight, as most studies assume", tone: "" },
@@ -39,12 +42,13 @@ function Arms({ study }: { study: Study }) {
   );
 }
 
-const W = 520;
 const LEFT = 58;
 const ROW = 21;
 
 /** One row per grid: its operator's error and ours, joined by a line. */
 function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, string> }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const W = useWidth(frame, 520);
   const cap = 12;
   const x = (v: number) => LEFT + (Math.min(v, cap) / cap) * (W - LEFT - 46);
   const height = rows.length * ROW + 30;
@@ -61,7 +65,7 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
           The grid's own operator
         </span>
       </div>
-      <div className="chart">
+      <div className="chart" ref={frame}>
         <svg
           viewBox={`0 0 ${W} ${height}`}
           role="img"
@@ -124,7 +128,7 @@ export function Findings({ study, regions }: { study: Study; regions: RegionMeta
       </div>
       <details style={{ marginTop: "1rem" }}>
         <summary>Table of results by grid</summary>
-        <div className="scroll">
+        <Scroll label="Results by grid">
           <table className="data">
             <thead>
               <tr>
@@ -151,7 +155,7 @@ export function Findings({ study, regions }: { study: Study; regions: RegionMeta
               ))}
             </tbody>
           </table>
-        </div>
+        </Scroll>
       </details>
       <p>
         <a href={`${REPO}/blob/main/docs/results.md`}>Every result, by year and under other terms</a>

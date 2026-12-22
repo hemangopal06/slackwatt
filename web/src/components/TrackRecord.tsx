@@ -3,6 +3,7 @@ import { getJson, type Live } from "../lib/data";
 import { num, shortDate } from "../lib/format";
 import { type Entry, firstBroken } from "../lib/ledger";
 import { Console } from "./Console";
+import { Scroll } from "./Scroll";
 
 type Check = { state: "idle" | "busy" } | { state: "good" | "bad"; text: string };
 
@@ -62,21 +63,26 @@ export function TrackRecord({ live }: { live: Live }) {
         </div>
         <div className="panel">
           <h3>Scored so far</h3>
+          {s.length > 0 && (
+            <p className="soft" style={{ marginBlock: "0.3rem 0.6rem" }}>
+              Average error, and how often demand fell inside the 5–95% range. The target is 90%.
+            </p>
+          )}
           {s.length === 0 ? (
             <p className="soft" style={{ marginTop: "0.4rem" }}>
               Nothing yet. The first live forecast is scored once its day is over and the demand data is
               published, about two days after it was issued.
             </p>
           ) : (
-            <div className="scroll">
+            <Scroll label="Scores by day">
               <table className="data">
                 <thead>
                   <tr>
                     <th>Day</th>
-                    <th>Grids</th>
-                    <th>Our error</th>
-                    <th>Operators' error</th>
-                    <th>In 90% range</th>
+                    <th className="wide">Grids</th>
+                    <th>Ours</th>
+                    <th>Operators'</th>
+                    <th>In range</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -84,7 +90,7 @@ export function TrackRecord({ live }: { live: Live }) {
                     <td>
                       <b>All days</b>
                     </td>
-                    <td />
+                    <td className="wide" />
                     <td>
                       <b>
                         {num(
@@ -109,8 +115,8 @@ export function TrackRecord({ live }: { live: Live }) {
                   </tr>
                   {s.slice(0, 7).map((d) => (
                     <tr key={d.day}>
-                      <td>{shortDate(d.day)}</td>
-                      <td>{d.regions}</td>
+                      <td>{shortDate(d.day).split(",")[0]}</td>
+                      <td className="wide">{d.regions}</td>
                       <td>{num(d.mape, 1)}%</td>
                       <td>{num(d.operator_mape, 1)}%</td>
                       <td>{num(d.cover90)}%</td>
@@ -118,7 +124,7 @@ export function TrackRecord({ live }: { live: Live }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Scroll>
           )}
         </div>
       </div>

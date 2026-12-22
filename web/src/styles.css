@@ -12,6 +12,7 @@
   --soft: #48605f;
   --line: #d3dfdc;
   --teal: #00897b;
+  --teal-deep: #00766b;
   --copper: #c8561b;
   --copper-soft: #fbe6d9;
   --cut-1: #b98a63;
@@ -125,6 +126,9 @@ table {
   background: var(--field);
   color: var(--field-ink);
   padding-bottom: 3.5rem;
+}
+header.field {
+  padding-bottom: 0;
 }
 .nav {
   display: flex;
@@ -323,6 +327,11 @@ button.row:hover,
   padding: 1.2rem 1.3rem 1rem;
   margin-block: 0.4rem 0.8rem;
 }
+.detail h2 {
+  font-size: 1.18rem;
+  font-stretch: 104%;
+  letter-spacing: -0.005em;
+}
 .detail header {
   display: flex;
   flex-wrap: wrap;
@@ -332,16 +341,33 @@ button.row:hover,
   margin-bottom: 0.5rem;
 }
 @media (max-width: 760px) {
-  .row {
-    grid-template-columns: 4.1rem 1fr 4.4rem;
-    gap: 0.5rem;
+  .nav {
+    justify-content: space-between;
+    column-gap: 0.8rem;
   }
-  .row .name {
-    font-size: 0.86rem;
+  .nav .mark {
+    flex-basis: 100%;
+  }
+  .wide {
+    display: none;
+  }
+  .board {
+    gap: 7px;
+  }
+  .row {
+    grid-template-columns: 1fr auto;
+    gap: 0.15rem 0.8rem;
+  }
+  .row .cells {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  .row.ticks > span:first-child,
+  .row.ticks > span:last-child {
+    display: none;
   }
   .cells {
     gap: 1px;
-    height: 1.6rem;
+    height: 1.5rem;
   }
   .cells i {
     border-radius: 1.5px;
@@ -440,8 +466,8 @@ section > header p {
   color: #a44310;
 }
 .btn {
-  border: 1px solid var(--teal);
-  background: var(--teal);
+  border: 1px solid var(--teal-deep);
+  background: var(--teal-deep);
   color: #fff;
   border-radius: 7px;
   padding: 0.55rem 1rem;
@@ -449,7 +475,7 @@ section > header p {
   cursor: pointer;
 }
 .btn:hover {
-  background: #00736b;
+  background: #00625a;
 }
 .btn:active {
   transform: translateY(1px);
@@ -499,6 +525,10 @@ section > header p {
 .two {
   display: grid;
   gap: 1.4rem;
+}
+.two > *,
+.lab > * {
+  min-width: 0;
 }
 @media (min-width: 940px) {
   .two {
@@ -562,6 +592,12 @@ svg text.strong {
 .chart {
   position: relative;
   margin-top: 0.8rem;
+}
+.chart .over {
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 5px;
+  stroke-linejoin: round;
 }
 .chart svg {
   display: block;

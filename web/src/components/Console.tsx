@@ -2,6 +2,7 @@ import { useState } from "react";
 import { dataUrl } from "../lib/data";
 import { num } from "../lib/format";
 import { query, type Table } from "../lib/sql";
+import { Scroll } from "./Scroll";
 
 const EXAMPLES = [
   {
@@ -82,6 +83,7 @@ export function Console() {
         id="sql"
         className="sql"
         spellCheck={false}
+        rows={Math.min(14, sql.split("\n").length)}
         value={sql}
         onChange={(e) => setSql(e.target.value)}
       />
@@ -93,7 +95,7 @@ export function Console() {
       <div aria-live="polite">
         {error && <p className="bad">The query failed: {error}</p>}
         {table && (
-          <div className="scroll">
+          <Scroll label="Query result">
             <table className="data">
               <thead>
                 <tr>
@@ -117,7 +119,7 @@ export function Console() {
                 First {num(table.rows.length)} of {num(table.total)} rows.
               </p>
             )}
-          </div>
+          </Scroll>
         )}
       </div>
     </div>

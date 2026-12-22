@@ -24,7 +24,7 @@ export function App() {
 
   return (
     <>
-      <div className="field">
+      <header className="field">
         <nav className="wrap nav" aria-label="Main">
           <a className="mark" href="#top">
             <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -39,32 +39,36 @@ export function App() {
             </svg>
             Slackwatt
           </a>
-          <a href="#try">Try a load</a>
-          <a href="#found">What I found</a>
-          <a href="#record">Track record</a>
-          <a href="#method">How it works</a>
+          <a href="#try">Try it</a>
+          <a href="#found">Findings</a>
+          <a href="#record">Record</a>
+          <a href="#method">Method</a>
           <a href={REPO}>Code</a>
         </nav>
-        <main id="top" className="wrap">
-          {data ? (
-            <Board live={data.live} regions={data.regions} />
-          ) : (
-            <p className="loading" role="status">
-              {error
-                ? `The forecast could not be loaded (${error}). Reload the page to try again.`
-                : "Loading tomorrow's forecast…"}
-            </p>
-          )}
-        </main>
-      </div>
-      {data && (
-        <div className="wrap">
-          <Simulator regions={data.regions} study={data.study} />
-          <Findings study={data.study} regions={data.regions} />
-          <TrackRecord live={data.live} />
-          <Method study={data.study} />
+      </header>
+      <main id="top">
+        <div className="field">
+          <div className="wrap">
+            {data ? (
+              <Board live={data.live} regions={data.regions} />
+            ) : (
+              <p className="loading" role="status">
+                {error
+                  ? `The forecast could not be loaded (${error}). Reload the page to try again.`
+                  : "Loading tomorrow's forecast…"}
+              </p>
+            )}
+          </div>
         </div>
-      )}
+        {data && (
+          <div className="wrap">
+            <Simulator regions={data.regions} study={data.study} />
+            <Findings study={data.study} regions={data.regions} />
+            <TrackRecord live={data.live} />
+            <Method study={data.study} />
+          </div>
+        )}
+      </main>
       <footer>
         <div className="wrap">
           <p>

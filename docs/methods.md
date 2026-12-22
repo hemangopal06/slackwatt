@@ -41,7 +41,8 @@ The forecast for local day $T$ is issued on day $T-1$ at about 17:20 UTC.
 | The operator's own day-ahead forecast | hours before $T$, 00:00 local, so never the day being forecast |
 
 [`test_leakage.py`](../tests/test_leakage.py) corrupts every value after these cut-offs and checks that no
-feature changes. Weather comes from an archive of forecasts *as issued*. A backtest that uses observed weather is
+feature changes. Features that look back count local days, not hours: "two days ago" is the same clock hour on $T-2$. That
+keeps them before the cut-off on 25-hour days and in step with people's routines when the clocks change. Weather comes from an archive of forecasts *as issued*. A backtest that uses observed weather is
 assuming a perfect weather forecast.
 
 One leak remains and is small. Cleaning uses medians centred on each hour, so the backtest's idea of which
@@ -111,13 +112,10 @@ the correction is too small to be a guarantee. The breach rate that followed is 
 ## Limits
 
 - Peak demand is one constraint. Local lines and substations, spare generation, reserves, ramps and market rules also
-  decide what can connect. None are modelled.
+  decide what can connect. None are modeled.
 - Loads are hypothetical and added to one region at a time.
 - The historical demand has been revised since it was first published. The live forecast sees the first version.
 - The operator forecasts are those filed with EIA. Operators may hold better ones, and theirs are issued at times we do
   not know, so they may have seen later information than ours.
-- Past-demand features look back a fixed number of hours. For a few weeks after the clocks change, some of them land an
-  hour off on the local clock. On the design years, errors in the first week after a change ran higher in most cases. A fix
-  is a good first contribution.
 - Station weights are rough, hand-set population shares.
-- The test set contains one realisation of four years of weather. A 1-in-20-year cold snap may not be in it.
+- The test set contains one realization of four years of weather. A 1-in-20-year cold snap may not be in it.

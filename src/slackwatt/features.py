@@ -8,6 +8,9 @@ local day T-2, and the operator's own forecast through T-1. So the model may use
   * weather runs initialised at or before T-1 12:00 UTC,
   * operator forecasts for hours before T 00:00 local time.
 
+Lags count local days, not hours. "Two days ago" is the same clock hour on T-2, all of which
+lies before the cutoff, and stays right when the clocks change.
+
 Everything here is written against that rule, and tests/test_leakage.py enforces it by
 corrupting all later data and checking that no feature moves.
 """
@@ -24,14 +27,14 @@ from slackwatt.regions import REGIONS
 
 HOUR = pl.duration(hours=1)
 WEATHER = ("tmp", "dpt", "wsp", "cld", "cdh", "hdh")
-LAGS = (48, 72, 96, 120, 144, 168, 192, 336, 504, 672)
+LAG_DAYS = (2, 3, 4, 5, 6, 7, 8, 14, 21, 28)
 
 FEATURES: tuple[str, ...] = (
     "ba_id", "hour", "dow", "doy_sin", "doy_cos", "holiday", "holiday_prev", "holiday_next",
     *WEATHER, "tmp_24", "cdh_24", "hdh_24", "tmp_48", "tmp_day_max", "tmp_day_min",
-    "tmp_vs_48", "tmp_vs_168", "tmp_lag48", "tmp_lag168",
-    "y_48", "y_72", "y_168", "y_336", "y_week", "y_weekday", "y_day_mean", "y_day_max",
-    "y_day_min", "op_24", "op_err_48",
+    "tmp_vs_2d", "tmp_vs_7d", "tmp_lag_2d", "tmp_lag_7d",
+    "y_2d", "y_3d", "y_7d", "y_14d", "y_week", "y_weekday", "y_day_mean", "y_day_max",
+    "y_day_min", "op_1d", "op_err_2d",
 )  # fmt: skip
 
 NO_WEATHER = tuple(
@@ -179,32 +182,50 @@ def _weather_features(hours: pl.DataFrame, paths: pl.DataFrame) -> pl.DataFrame:
         pl.col("tmp").max().over(key).alias("tmp_day_max"),
         pl.col("tmp").min().over(key).alias("tmp_day_min"),
     )
-    for lag in (48, 168):
-        past = recent.select(
-            "ba",
-            (pl.col("valid") + pl.duration(hours=lag)).alias("valid"),
-            pl.col("_tmp").alias(f"tmp_lag{lag}"),
-        )
-        out = out.join(past, on=["ba", "valid"], how="left").with_columns(
-            (pl.col("tmp") - pl.col(f"tmp_lag{lag}")).alias(f"tmp_vs_{lag}")
+    clock = _by_clock_hour(_local(recent.select("ba", "valid", "_tmp")))
+    for n in (2, 7):
+        out = _join_days_ago(out, clock, "_tmp", n, f"tmp_lag_{n}d").with_columns(
+            (pl.col("tmp") - pl.col(f"tmp_lag_{n}d")).alias(f"tmp_vs_{n}d")
         )
     return out
 
 
-def _local_day(df: pl.DataFrame) -> pl.DataFrame:
-    """Add `day`, the local calendar date of each region's UTC hour."""
+def _local(df: pl.DataFrame) -> pl.DataFrame:
+    """Add `day` and `hour`, each region's own calendar date and clock hour."""
     parts = []
     for r in REGIONS.values():
         local = pl.col("valid").dt.replace_time_zone("UTC").dt.convert_time_zone(r.tz)
-        parts.append(df.filter(pl.col("ba") == r.code).with_columns(local.dt.date().alias("day")))
+        parts.append(
+            df.filter(pl.col("ba") == r.code).with_columns(
+                local.dt.date().alias("day"), local.dt.hour().cast(pl.Int32).alias("hour")
+            )
+        )
     return pl.concat(parts)
 
 
-def _daily(demand: pl.DataFrame) -> pl.DataFrame:
+def _by_clock_hour(local: pl.DataFrame) -> pl.DataFrame:
+    """One row per region, local day and clock hour: the hour that repeats in autumn is averaged.
+    The hour skipped in spring has no row, so looking back to it gives a missing value."""
+    return local.group_by("ba", "day", "hour").agg(pl.exclude("valid").mean())
+
+
+def _join_days_ago(
+    x: pl.DataFrame, clock: pl.DataFrame, column: str, days: int, name: str
+) -> pl.DataFrame:
+    """Attach `column` as it was at the same clock hour `days` local days earlier."""
+    past = clock.select(
+        "ba",
+        (pl.col("day") + pl.duration(days=days)).alias("day"),
+        "hour",
+        pl.col(column).alias(name),
+    )
+    return x.join(past, on=["ba", "day", "hour"], how="left")
+
+
+def _daily(local: pl.DataFrame) -> pl.DataFrame:
     """Per region and target day: level and shape of demand as of two days earlier."""
     daily = (
-        _local_day(demand.select("ba", "valid", "demand"))
-        .group_by("ba", "day")
+        local.group_by("ba", "day")
         .agg(
             pl.col("demand").mean().alias("mean"),
             pl.col("demand").max().alias("max"),
@@ -231,15 +252,6 @@ def _calendar(days: list[date]) -> pl.DataFrame:
     )
 
 
-def _lag(df: pl.DataFrame, column: str, hours: int, name: str) -> pl.DataFrame:
-    """`column` as it was `hours` earlier, keyed by the later hour."""
-    return df.select(
-        "ba",
-        (pl.col("valid") + pl.duration(hours=hours)).alias("valid"),
-        pl.col(column).alias(name),
-    )
-
-
 def build(demand: pl.DataFrame, paths: pl.DataFrame, start: date, end: date) -> pl.DataFrame:
     """Features for every region and hour of the local days [start, end].
 
@@ -250,41 +262,34 @@ def build(demand: pl.DataFrame, paths: pl.DataFrame, start: date, end: date) -> 
     `demand` and `operator_forecast` for the target hour are attached for scoring. They are not
     in FEATURES and are null when the day has not happened yet.
     """
+    local = _local(demand.select("ba", "valid", "demand", "operator_forecast"))
+    clock = _by_clock_hour(local)
     x = _weather_features(region_hours(start, end), paths)
-    x = x.join(_daily(demand), on=["ba", "day"], how="left").join(
+    x = x.join(_daily(local), on=["ba", "day"], how="left").join(
         _calendar(x["day"].unique().sort().to_list()), on="day", how="left"
     )
     level = pl.col("level")
 
-    cols = {f"y_{h}": h for h in LAGS}
-    for name, h in cols.items():
-        # The guard matters on the 25-hour day in autumn, when a 48 h lag crosses the cutoff.
-        known = pl.col("valid") - pl.duration(hours=h) < pl.col("cutoff")
-        x = x.join(_lag(demand, "demand", h, name), on=["ba", "valid"], how="left").with_columns(
-            pl.when(known).then(pl.col(name) / level).alias(name)
-        )
-    x = x.with_columns(
-        pl.mean_horizontal([f"y_{h}" for h in range(48, 193, 24)]).alias("y_week"),
-        pl.mean_horizontal([f"y_{h}" for h in range(168, 673, 168)]).alias("y_weekday"),
+    for days in LAG_DAYS:
+        x = _join_days_ago(x, clock, "demand", days, f"y_{days}d")
+    x = x.with_columns(pl.col(f"y_{days}d") / level for days in LAG_DAYS).with_columns(
+        pl.mean_horizontal([f"y_{days}d" for days in range(2, 9)]).alias("y_week"),
+        pl.mean_horizontal([f"y_{days}d" for days in (7, 14, 21, 28)]).alias("y_weekday"),
         *((pl.col(c) / level).alias(f"y_day_{c}") for c in ("mean", "max", "min")),
     )
 
-    for name, h, offset in (("op_24", 24, 24), ("op_48", 48, 0)):
-        known = pl.col("valid") - pl.duration(hours=h) < pl.col("cutoff") + pl.duration(
-            hours=offset
-        )
-        x = x.join(
-            _lag(demand, "operator_forecast", h, name), on=["ba", "valid"], how="left"
-        ).with_columns(
+    for days in (1, 2):  # the operator's forecast for T-1 is out by the time ours is made
+        name = f"op_{days}d"
+        x = _join_days_ago(x, clock, "operator_forecast", days, name).with_columns(
             # Some operators file placeholder values; drop any far from recent demand.
-            pl.when(known & (pl.col(name) / level / pl.col("y_week")).is_between(0.5, 2.0))
+            pl.when((pl.col(name) / level / pl.col("y_week")).is_between(0.5, 2.0))
             .then(pl.col(name) / level)
             .alias(name)
         )
 
     angle = 2 * math.pi * pl.col("day").dt.ordinal_day() / 365.25
     x = x.with_columns(
-        (pl.col("op_48") - pl.col("y_48")).alias("op_err_48"),
+        (pl.col("op_2d") - pl.col("y_2d")).alias("op_err_2d"),
         pl.col("day").dt.weekday().cast(pl.Int32).alias("dow"),
         angle.sin().alias("doy_sin"),
         angle.cos().alias("doy_cos"),

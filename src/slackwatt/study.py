@@ -110,8 +110,8 @@ def prepare(forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> lis
         warm = d["day"].dt.month().is_between(4, 10).to_numpy()
 
         def trigger(mid: str, high: str, d: pl.DataFrame = d) -> Trigger:
-            centre = d[mid].to_numpy().astype(np.float64)
-            return Trigger(centre, np.maximum(d[high].to_numpy().astype(np.float64) - centre, 1.0))
+            center = d[mid].to_numpy().astype(np.float64)
+            return Trigger(center, np.maximum(d[high].to_numpy().astype(np.float64) - center, 1.0))
 
         out.append(
             RegionData(
@@ -148,9 +148,9 @@ def judge(d: RegionData, year: int, rho: float = RHO, v: float = V) -> list[dict
 
     perfect = headroom(d.limit[past] - d.demand[past], rho)
     add("hindsight", perfect.load, None, slack)
-    for arm, centre in (("operator_point", d.operator_raw), ("model_point", d.model.centre)):
-        before = headroom(d.limit[past] - d.demand[past], rho, d.limit[past] - centre[past], v)
-        add(arm, before.load, 0.0, d.limit[now] - centre[now])
+    for arm, center in (("operator_point", d.operator_raw), ("model_point", d.model.center)):
+        before = headroom(d.limit[past] - d.demand[past], rho, d.limit[past] - center[past], v)
+        add(arm, before.load, 0.0, d.limit[now] - center[now])
     for arm, t in (
         ("operator_margin", d.operator),
         ("model_flat", d.flat),
@@ -214,8 +214,8 @@ def bootstrap_gain(
             slack = d.limit[i] - d.demand[i]
             got = []
             for arm, t in (("model_margin", d.model), ("operator_margin", d.operator)):
-                up = t.centre[i] + margin[d.code, y, arm] * t.scale[i]
-                got.append(headroom(slack, RHO, d.limit[i] - up, V, tol=5.0).load)
+                up = t.center[i] + margin[d.code, y, arm] * t.scale[i]
+                got.append(headroom(slack, RHO, d.limit[i] - up, V, tol=1.0).load)
             out[r] = got[0] - got[1]
         return out
 

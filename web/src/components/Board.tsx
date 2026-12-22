@@ -5,7 +5,7 @@ import { DayChart } from "./DayChart";
 
 const GROUPS = ["RTO/ISO", "Southeast", "West"];
 const GROUP_NAMES: Record<string, string> = {
-  "RTO/ISO": "Organised markets",
+  "RTO/ISO": "Organized markets",
   Southeast: "Southeast utilities",
   West: "Western utilities",
 };
@@ -150,7 +150,7 @@ export function Board({ live, regions }: { live: Live; regions: RegionMeta[] }) 
                     {isOpen && (
                       <div className="detail">
                         <header>
-                          <h3>{r.name}</h3>
+                          <h2>{r.name}</h2>
                           <span className="soft">
                             {num(call.load)} MW of flexible load, under a seasonal limit of {num(call.limit)}{" "}
                             MW

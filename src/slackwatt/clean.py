@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import polars as pl
 
-SPIKE = 0.20  # allowed distance from the centred five-hour median
+SPIKE = 0.20  # allowed distance from the centered five-hour median
 LEVEL = (0.50, 2.0)  # allowed ratio to the same hour's median over +/- 10 days
 JUMP = 0.15  # one-hour move, relative to the usual daily shape, that starts or ends a burst
-BURST_HOURS = 12  # longest burst treated as an error rather than as real behaviour
+BURST_HOURS = 12  # longest burst treated as an error rather than as real behavior
 STUCK_HOURS = 6  # identical readings in a row that count as a frozen meter
 MAX_GAP = 3  # longest gap, in hours, that is interpolated
 

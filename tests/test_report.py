@@ -1,0 +1,99 @@
+"""The whole study on a small made-up grid: every number the project publishes has a path here."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+
+from slackwatt.backtest import KEYS, QCOLS
+from slackwatt.models import QUANTILES
+from slackwatt.regions import REGIONS
+from tests.conftest import make_demand
+
+pytest.importorskip("torch")
+from slackwatt import report
+
+Z = np.array([-2.326, -1.645, -1.2816, -0.6745, 0, 0.6745, 1.2816, 1.645, 2.326])
+ERROR = {"vanilla": 0.05, "no_weather": 0.04, "boosted": 0.02, "neural": 0.02}
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("study")
+    lake = root / "data/lake"
+    lake.mkdir(parents=True)
+    # Winter 2022-23 straddles the line between history and the first held-out year.
+    demand = make_demand(datetime(2022, 9, 20), datetime(2023, 2, 20))
+    demand.write_parquet(lake / "demand.parquet")
+    parts = [
+        demand.filter(pl.col("ba") == c)
+        .with_columns(
+            pl.col("valid").dt.replace_time_zone("UTC").dt.convert_time_zone(r.tz).alias("l")
+        )
+        .with_columns(pl.col("l").dt.date().alias("day"), pl.col("l").dt.hour().alias("hour"))
+        for c, r in REGIONS.items()
+    ]
+    x = pl.concat(p.drop("l") for p in parts).with_columns(
+        pl.col("demand").mean().over("ba").alias("level")
+    )
+    rng = np.random.default_rng(0)
+    for model, size in ERROR.items():
+        center = x["demand"].to_numpy() * (1 + rng.normal(0, size, x.height))
+        q = center[:, None] * (1 + size * Z)
+        df = x.select(KEYS).with_columns(
+            pl.Series(c, q[:, i], pl.Float32) for i, c in enumerate(QCOLS)
+        )
+        for y in (2022, 2023):
+            out = lake / "forecasts" / model
+            out.mkdir(parents=True, exist_ok=True)
+            df.filter(pl.col("day").dt.year() == y).write_parquet(out / f"{y}.parquet")
+    (root / "README.md").write_text(f"top\n{report.START}\nold\n{report.END}\nbottom\n")
+    with pytest.MonkeyPatch.context() as m:
+        m.chdir(root)
+        m.setenv("SLACKWATT_DATA", str(root / "data"))
+        report.publish(root / "site")
+    return root
+
+
+def test_the_ranking_the_data_was_built_with(site: Path) -> None:
+    s = json.loads((site / "site/study.json").read_text())
+    errors = {m["name"]: m["mape"] for m in s["models"]}
+    assert errors[report.NAMES["ensemble"]] < errors[report.NAMES["boosted"]]
+    assert errors[report.NAMES["boosted"]] < errors[report.NAMES["no_weather"]]
+    assert report.NAMES["no_operator"] not in errors  # never run on the held-out years
+    # The made-up operator is always exactly 1% high, so calibration makes it perfect.
+    assert s["accuracy"]["operator_mape"] == pytest.approx(1.0, abs=0.01)
+    assert s["accuracy"]["better"] == 0
+    assert s["accuracy"]["worse"] == len(REGIONS)
+    assert s["arms"]["operator_margin"]["share"] > s["arms"]["model_margin"]["share"]
+
+
+def test_files_the_site_and_the_docs_need(site: Path) -> None:
+    s = json.loads((site / "site/study.json").read_text())
+    assert {r["ba"] for r in s["regions"]} == set(REGIONS)
+    assert set(json.loads((site / "site/terms.json").read_text())) == set(REGIONS)
+    hours = pl.read_parquet(site / "site/backtest.parquet")
+    assert hours["day"].min().year == 2023  # held-out years only
+    assert hours.null_count().sum_horizontal().item() == 0
+    assert (hours["q05"] <= hours["q95"]).all()
+    readme = (site / "README.md").read_text()
+    assert readme.startswith("top\n")
+    assert readme.endswith("\nbottom\n")
+    assert report.readme_block(s) in readme
+    page = (site / "docs/results.md").read_text()
+    for name in report.ARM_NAMES.values():
+        assert name in page
+    assert "nan" not in page.lower()
+    arms = pl.read_csv(site / "results/arms.csv")
+    assert dict(arms.select("arm", "gw").iter_rows())["hindsight"] == pytest.approx(
+        s["arms"]["hindsight"]["gw"], abs=1e-5
+    )
+
+
+def test_quantile_layout() -> None:
+    assert len(Z) == len(QUANTILES)
