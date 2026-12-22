@@ -246,7 +246,7 @@ header.field {
 }
 .row {
   display: grid;
-  grid-template-columns: 13.5rem 1fr 8.5rem;
+  grid-template-columns: 15.4rem 1fr 8.5rem;
   gap: 0.9rem;
   align-items: center;
   border: 0;
@@ -582,6 +582,9 @@ section > header p {
   border-radius: 50%;
   margin-right: 0.4rem;
 }
+.legend i.ring {
+  border: 2.5px solid var(--copper);
+}
 svg text {
   font-family: inherit;
   font-size: 12.5px;
@@ -694,6 +697,15 @@ details > summary {
 .limits p {
   color: var(--soft);
   margin-top: 0.3rem;
+}
+.claims {
+  margin-bottom: 2.4rem;
+}
+.leftout {
+  color: var(--field-soft);
+  font-size: 0.95rem;
+  margin-top: 1.1rem;
+  max-width: 60rem;
 }
 footer {
   margin-top: 5rem;

@@ -21,9 +21,9 @@ curl -X POST localhost:8000/v1/simulate -H 'content-type: application/json' \
 
 | Status | When |
 | --- | --- |
-| 404 | Unknown region, or a region left out because its data were stale |
+| 404 | Unknown region, or a region left out because its data was late or faulty |
 | 422 | A size that is negative, zero, or larger than the pool |
-| 503 | No forecast has been issued yet |
+| 503 | No forecast has been issued yet, or the latest one is for a day that is over |
 
 There is no authentication: the service is read-only and everything it serves is public. Put it behind a gateway
 before exposing it widely, because `/v1/simulate` does real work per request.

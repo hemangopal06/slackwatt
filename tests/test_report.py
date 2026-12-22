@@ -72,6 +72,10 @@ def test_the_ranking_the_data_was_built_with(site: Path) -> None:
     assert s["accuracy"]["better"] == 0
     assert s["accuracy"]["worse"] == len(REGIONS)
     assert s["arms"]["operator_margin"]["share"] > s["arms"]["model_margin"]["share"]
+    # Averaging our forecast with a perfect one leaves half of our error.
+    both = s["combination"]
+    assert both["operator_mape"] < 0.05
+    assert both["combined_mape"] == pytest.approx(both["model_mape"] / 2, rel=0.1)
 
 
 def test_files_the_site_and_the_docs_need(site: Path) -> None:

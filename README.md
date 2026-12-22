@@ -8,7 +8,7 @@ the open once the day is over.
 [![Daily forecast](https://github.com/hemangopal06/slackwatt/actions/workflows/daily.yml/badge.svg)](https://github.com/hemangopal06/slackwatt/actions/workflows/daily.yml)
 
 **[Open the live site](https://hemangopal06.github.io/slackwatt/)** · [Results](docs/results.md) ·
-[Methods](docs/methods.md) · [Decisions](docs/decisions.md) · [API](docs/api.md)
+[Methods](docs/methods.md) · [Decisions](docs/decisions.md) · [Model card](docs/model-card.md) · [API](docs/api.md)
 
 ![The live board: one row per grid, one cell per hour, colored where a flexible load would have to cut back](docs/img/board.png)
 
@@ -40,9 +40,12 @@ built only from public data does better than the forecasts grid operators alread
 - **It is getting harder.** The share kept fell from 62% in 2023 to 24% in 2026. That year set 27 of the 44 seasonal records
   (two per grid), so its tightest hours sit right at the limit.
 - **A more accurate forecast bought little extra room.** Slackwatt's error is lower than the operators' published forecasts on
-  11 grids and higher on 4. The 2.1 GW it gained could be chance (95% interval -1.3 to 4.6).
+  11 grids and higher on 4. Correct the operators' steady bias, which they could do themselves, and it is lower on 8 and higher
+  on 6. The 2.1 GW it gained could be chance (95% interval -1.7 to 4.6).
 - **The two forecasts are better together.** After removing steady bias from both, their average beats the operator's own on 18
   of 22 grids. It is worse on 3.
+- **Fitting a model still pays.** [Chronos-2](https://huggingface.co/amazon/chronos-2), a general pretrained model given the same
+  history and weather, had 3.8% average error. Slackwatt had 3.0% on the same days.
 - **Past years flatter the next one.** A load sized on earlier years broke the record in 19 hours a year. The terms allowed 9. The
   live loads are sized the same way, so expect the same of them.
 
@@ -80,7 +83,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # TESTS tests, no downloads needed
+uv run pytest -n auto                 # 84 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -92,12 +95,19 @@ docker compose up --build
 curl 'localhost:8000/v1/outlook/MISO?site_mw=200'
 ```
 
-Rebuilding the study from raw data takes about 45 minutes of polite downloading and an hour of
+Rebuilding the study from raw data takes about an hour of polite downloading and two hours of
 training on a laptop. [operations.md](docs/operations.md) has the steps.
 
 ## How it is tested
 
-TESTING
+- **For leaks.** Every value after the information cut-off is corrupted, and no feature may change.
+- **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
+- **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests cover desktop, phone, accessibility
+  and a tampered ledger.
+- **By breaking it.** A script plants 27 plausible bugs, one at a time. Each one makes a test fail.
+- **For honest numbers.** A test fails if a figure in this README is not the one the study produced.
+
+[testing.md](docs/testing.md) has the commands, benchmarks and security checks.
 
 ## Earlier work
 

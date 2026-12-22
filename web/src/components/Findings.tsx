@@ -9,33 +9,45 @@ const HOURS_A_YEAR = 8766;
 
 /** The study in four sentences. Every number comes from study.json. */
 function Claims({ study }: { study: Study }) {
-  const { arms, gain, accuracy, records } = study;
+  const { arms, gain, accuracy, combination, records } = study;
   const kept = study.years.filter((y) => y.arm === "model_margin");
   const [first, last] = [kept[0], kept[kept.length - 1]];
   const all = Object.values(records).reduce((a, b) => a + b, 0);
   const signed = (x: number) => num(x, 1).replace("-", "−");
   return (
-    <div className="limits" style={{ marginBottom: "2.2rem" }}>
-      <p>
-        <b>About half survives.</b> With perfect hindsight, flexible load could have averaged{" "}
-        {num(arms.hindsight.gw)} GW. Acting on Slackwatt's day-ahead forecast, {num(arms.model_margin.gw)} GW
-        is left.
-      </p>
-      <p>
-        <b>It is getting harder.</b> The share kept fell from {pct(first.share)} in {first.year} to{" "}
-        {pct(last.share)} in {last.year}. That year set {records[last.year] ?? 0} of the {all} seasonal
-        records, so its tightest hours sit right at the limit.
-      </p>
-      <p>
-        <b>Better forecasts bought little room.</b> Slackwatt's error is lower than what operators publish on{" "}
-        {accuracy.better} grids and higher on {accuracy.worse}. The extra load that gained, {signed(gain.gw)}{" "}
-        GW, could be chance: the 95% interval runs from {signed(gain.lo)} to {signed(gain.hi)}.
-      </p>
-      <p>
-        <b>Past years flatter the next one.</b> A load sized on earlier years broke the record in{" "}
-        {num(arms.model_margin.commit_hours_over)} hours a year. The terms allowed{" "}
-        {num(study.v * HOURS_A_YEAR)}. The loads on the board above are sized the same way.
-      </p>
+    <div className="limits claims">
+      <div>
+        <h3>About half survives</h3>
+        <p>
+          With perfect hindsight, flexible load could have averaged {num(arms.hindsight.gw)} GW. Acting on
+          Slackwatt's day-ahead forecast, {num(arms.model_margin.gw)} GW is left.
+        </p>
+      </div>
+      <div>
+        <h3>It is getting harder</h3>
+        <p>
+          The share kept fell from {pct(first.share)} in {first.year} to {pct(last.share)} in {last.year}.
+          That year set {records[last.year] ?? 0} of the {all} seasonal records, so its tightest hours sit
+          right at the limit.
+        </p>
+      </div>
+      <div>
+        <h3>Better forecasts bought little room</h3>
+        <p>
+          Slackwatt's error is lower than what operators publish on {accuracy.better} grids and higher on{" "}
+          {accuracy.worse}. Correct the operators' steady bias and the score is {combination.model_better} to{" "}
+          {combination.model_worse}. The extra load it gained, {signed(gain.gw)} GW, could be chance: the 95%
+          interval runs from {signed(gain.lo)} to {signed(gain.hi)}.
+        </p>
+      </div>
+      <div>
+        <h3>Past years flatter the next one</h3>
+        <p>
+          A load sized on earlier years broke the record in {num(arms.model_margin.commit_hours_over)} hours a
+          year. The terms allowed {num(study.v * HOURS_A_YEAR)}. The loads on the board above are sized the
+          same way.
+        </p>
+      </div>
     </div>
   );
 }
@@ -154,7 +166,7 @@ function Years({ years }: { years: Study["years"] }) {
 }
 
 const LEFT = 58;
-const ROW = 21;
+const ROW = 27;
 
 /** One row per grid: its operator's error and ours, joined by a line. */
 function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, string> }) {
@@ -172,7 +184,7 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
           Slackwatt
         </span>
         <span>
-          <i style={{ background: "var(--copper)" }} />
+          <i className="ring" />
           The grid's own operator
         </span>
       </div>
@@ -201,15 +213,16 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
                   {r.ba}
                 </text>
                 <line x1={x(r.mape)} x2={x(r.operator_mape)} y1={y} y2={y} stroke="#a9bdb9" strokeWidth="2" />
+                {/* A dot inside a ring: both stay visible when the errors are equal. */}
                 <circle
                   cx={x(r.operator_mape)}
                   cy={y}
-                  r="5.5"
-                  fill="var(--copper)"
-                  stroke="#fff"
-                  strokeWidth="1.5"
+                  r="6.5"
+                  fill="#fff"
+                  stroke="var(--copper)"
+                  strokeWidth="2.5"
                 />
-                <circle cx={x(r.mape)} cy={y} r="5.5" fill="var(--teal)" stroke="#fff" strokeWidth="1.5" />
+                <circle cx={x(r.mape)} cy={y} r="4" fill="var(--teal)" />
                 {off && (
                   <text x={x(cap) + 9} y={y + 4}>
                     {num(r.operator_mape, 0)}%

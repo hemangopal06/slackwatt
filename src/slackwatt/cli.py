@@ -32,7 +32,7 @@ def setup(verbose: bool = False) -> None:
 
 @app.command()
 def ingest(first_year: int = 2016, weather_from: int = 2018) -> None:
-    """Download demand and archived weather forecasts, then clean demand (about 45 minutes)."""
+    """Download demand and archived weather forecasts, then clean demand (about an hour)."""
     from slackwatt.clean import clean_demand
     from slackwatt.ingest import eia930, mos
     from slackwatt.regions import STATIONS

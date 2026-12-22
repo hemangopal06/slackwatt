@@ -73,6 +73,8 @@ export interface Study {
   accuracy: { mape: number; operator_mape: number; better: number; worse: number; cover90: number };
   models: { name: string; mape: number; pinball: number }[];
   replication: { budget: number; ours: number; published: number }[];
+  /** After steady bias is removed from both forecasts. */
+  combination: { model_better: number; model_worse: number; combined_better: number };
   /** How many of the 44 seasonal records each year set. */
   records: Record<string, number>;
   years: { year: number; arm: string; gw: number; share: number }[];

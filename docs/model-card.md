@@ -29,7 +29,8 @@ On 2023 to 2026, forecast by models trained only on earlier years:
 | Mean absolute percentage error, median region | 2.76% | 3.55% |
 | Same, mean over regions | 3.06% | 4.93% |
 | Same, mean over regions, steady bias removed | 3.06% | 3.50% |
-| Regions where the error is lower by more than chance (as published) | 11 of 22 | 4 of 22 |
+| Regions where the error is lower by more than chance | 11 of 22 | 4 of 22 |
+| Same, steady bias removed | 8 of 22 | 6 of 22 |
 | Outcomes inside the 90% range (target 90%) | 89.8% | not published |
 
 [results.md](results.md) has every region and year.

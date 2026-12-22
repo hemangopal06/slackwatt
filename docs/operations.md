@@ -15,7 +15,7 @@ Data go to `./data` unless `SLACKWATT_DATA` says otherwise.
 ## Rebuild the study
 
 ```sh
-uv run slackwatt ingest                               # about 45 minutes, 1.1 GB
+uv run slackwatt ingest                               # about an hour, 1.1 GB
 uv run slackwatt features 2026-12-20                  # seconds
 uv run slackwatt backtest boosted 2020,2021,2022,2023,2024,2025,2026
 uv run slackwatt backtest neural  2020,2021,2022,2023,2024,2025,2026

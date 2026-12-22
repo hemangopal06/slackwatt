@@ -3,7 +3,8 @@
 Each mutation is a plausible mistake. It is applied to a copy of the package, and the named test
 files must then fail. A surviving mutation means a claim nobody is checking.
 
-    uv run python scripts/mutate.py
+    uv run python scripts/mutate.py             # all of them
+    uv run python scripts/mutate.py study.py    # only mistakes in this file
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ MUTATIONS = [
     ("ledger.py", 'if e["prev"] != prev:', "if False:", "ledger"),
     ("ledger.py", 'past[-1].stem >= day', 'past[-1].stem == day', "ledger"),
     ("live.py", "timedelta(hours=16)", "timedelta(hours=64)", "pipeline"),
+    ("live.py", "MAX_REJECTED = 0.1", "MAX_REJECTED = 0.5", "pipeline"),
     ("live.py", "np.floor(limit - upper)", "np.floor(limit - g[\"q50\"].to_numpy())", "pipeline"),
     ("bundle.py", "if _sha256(folder / name) != want:", "if False:", "pipeline"),
     ("ingest/eia930.py", "- interval 1 hour as valid", "- interval 0 hour as valid", "ingest"),
@@ -67,22 +69,23 @@ def survives(m: tuple[str, str, str, str]) -> bool:
         return r.returncode == 0
 
 
-def main() -> int:
-    for file, old, *_ in MUTATIONS:
+def main(files: list[str]) -> int:
+    chosen = [m for m in MUTATIONS if not files or m[0] in files]
+    for file, old, *_ in chosen:
         found = (ROOT / "src/slackwatt" / file).read_text(encoding="utf-8").count(old)
         if found != 1:
             raise SystemExit(f"{file}: expected exactly one {old!r}, found {found}")
     with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
         # Control: with nothing broken, every one of these test files has to pass in the copy.
-        names = " ".join(sorted({t for m in MUTATIONS for t in m[3].split()}))
+        names = " ".join(sorted({t for m in chosen for t in m[3].split()}))
         if not pool.submit(survives, ("ledger.py", "GENESIS", "GENESIS", names)).result():
             raise SystemExit("the tests fail in the copy even without a mutation")
-        alive = list(pool.map(survives, MUTATIONS))
-    for m, s in zip(MUTATIONS, alive, strict=True):
+        alive = list(pool.map(survives, chosen))
+    for m, s in zip(chosen, alive, strict=True):
         print("SURVIVED" if s else "caught  ", m[0], "|", m[2])
     print(f"{alive.count(False)} of {len(alive)} caught")
     return int(any(alive))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

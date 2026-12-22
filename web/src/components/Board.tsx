@@ -59,7 +59,7 @@ function LeftOut({ codes, names }: { codes: Record<string, string>; names: Map<s
   const [faulty, late] = [list("faulty"), list("late")];
   if (!faulty && !late) return null;
   return (
-    <p className="soft">
+    <p className="leftout">
       {faulty && `No forecast for ${faulty}: too much of the past week's demand data is missing or faulty. `}
       {late && `No forecast for ${late}: yesterday's demand data had not arrived.`}
     </p>

@@ -5,7 +5,7 @@
 | [EIA Form 930](https://www.eia.gov/electricity/gridmonitor/about) | Hourly demand and each operator's own day-ahead demand forecast, 2016 onwards | US government work, public domain, no key |
 | [Iowa Environmental Mesonet, MOS archive](https://mesonet.agron.iastate.edu/mos/) | National Weather Service GFS MOS station forecasts, as issued, 2018 onwards | Free; requests are made one at a time to be fair to a university service |
 
-`slackwatt ingest` rebuilds everything from these two sources. It takes about 45 minutes, nearly all of it the
+`slackwatt ingest` rebuilds everything from these two sources. It takes about an hour, nearly all of it the
 weather archive.
 
 ## Regions
