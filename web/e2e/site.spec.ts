@@ -36,7 +36,7 @@ test("a bigger data center gives up more energy", async ({ page }) => {
 
 test("the ledger verifies, and a tampered one does not", async ({ page }) => {
   await page.getByRole("button", { name: /Check the record/ }).click();
-  await expect(page.getByText(/match their hashes, in order/)).toBeVisible();
+  await expect(page.getByText(/every forecast matches its hash, in order/)).toBeVisible();
 
   await page.route("**/data/ledger/**", async (route) => {
     const r = await route.fetch();

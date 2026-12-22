@@ -78,6 +78,11 @@ against 3.0% for the rest. Each entry in the record names the regions it left ou
 | `will not write` a day | That day already has a forecast | Nothing. The ledger refuses second versions by design |
 | `does not follow the entry before it` | The ledger was edited | Restore the file from git history |
 
+GitHub switches off scheduled workflows in a public repository after 60 days without activity, and does not say whether the
+job's own commits count. If forecasts stop with no failed run, choose *Enable workflow* on the Actions page, or run
+`gh workflow enable daily.yml`. Scheduled runs can also start late or be dropped when GitHub is busy, which is one more reason
+for the second run.
+
 A missed day stays missing. Never back-fill the ledger: its value is that every entry was made before the fact.
 
 ## Security

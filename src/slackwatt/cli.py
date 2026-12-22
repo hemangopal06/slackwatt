@@ -171,7 +171,7 @@ def export(out: Path = SITE, record: Path = RECORD, outcomes: bool = True) -> No
 @app.command()
 def verify(record: Path = RECORD) -> None:
     """Check every link in the ledger."""
-    print(f"{ledger.verify(record)} entries, chain intact")
+    print(f"Entries checked: {ledger.verify(record)}. The chain is intact.")
 
 
 if __name__ == "__main__":

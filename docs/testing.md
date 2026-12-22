@@ -42,6 +42,13 @@ one warm-up call. The API rows call the application in the same process, so they
 | `POST /v1/simulate` | 4.5 | 6.3 | 200 |
 | One day's forecast, 22 regions, calibrated | 1,471 | 1,511 | 10 |
 
+## Reproducibility
+
+- Running the study three times on the same data gave byte-identical result tables.
+- The first live forecast was made twice: on a Windows laptop at 03:21 UTC and by the daily job on GitHub's Linux machine at 03:47. Every
+  hourly instruction was the same. Of 4,320 quantiles, 41 differed, by at most 0.21%. Changing the features in their seventh digit
+  moves scattered values just as sharply, because a tree sends a value to one side of a split or the other.
+
 ## Security
 
 - **Dependencies.** `pip-audit` and `npm audit`, run on 21 December 2026, reported one advisory. A crafted LightGBM model file can corrupt

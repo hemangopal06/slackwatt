@@ -16,7 +16,7 @@ function Verify({ paths }: { paths: string[] }) {
       const bad = await firstBroken(book);
       setCheck(
         bad < 0
-          ? { state: "good", text: `All ${book.length} forecasts match their hashes, in order.` }
+          ? { state: "good", text: `Checked ${book.length}: every forecast matches its hash, in order.` }
           : { state: "bad", text: `The forecast for ${book[bad].target_day} does not match the record.` },
       );
     } catch (e) {
