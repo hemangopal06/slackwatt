@@ -1,6 +1,6 @@
 import { Fragment, memo, type PointerEvent, useCallback, useRef, useState } from "react";
 import type { Call, Issue, Live, RegionMeta } from "../lib/data";
-import { clock, localHour, longDate, num, pct, power, vars } from "../lib/format";
+import { clock, counted, localHour, longDate, num, pct, power, vars } from "../lib/format";
 import { useEntrance } from "../lib/motion";
 import { easternDate } from "../lib/trial";
 import { DayChart } from "./DayChart";
@@ -60,7 +60,9 @@ const Row = memo(({ meta, call, open, toggle }: RowProps) => {
         ))}
       </span>
       <Say call={call} tz={meta.tz} />
-      <span className="sr">{n === 0 ? "No cuts." : `${n} hours with cuts.`} Show the forecast.</span>
+      <span className="sr">
+        {n === 0 ? "No cuts." : `${counted(n, "hour")} with cuts.`} Show the forecast.
+      </span>
       <svg className="chevron" viewBox="0 0 12 12" aria-hidden="true">
         <path d="M2 4l4 4 4-4" />
       </svg>

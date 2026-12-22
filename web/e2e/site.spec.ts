@@ -59,6 +59,36 @@ test("pointing at an hour explains it, and a tap opens the grid instead", async 
   await expect(readout).toHaveCount(0);
 });
 
+test("on the day the clocks go forward, the board leaves out the hour that does not exist", async ({
+  page,
+}) => {
+  await page.route("**/data/live.json", async (route) => {
+    const live = await (await route.fetch()).json();
+    const midnight = Date.parse("2027-03-14T05:00Z") / 1000; // in New York
+    live.issues[0].target_day = "2027-03-14";
+    for (const call of Object.values<Record<string, number[]>>(live.issues[0].regions)) {
+      call.hours = call.hours.slice(1).map((_, i) => midnight + 3600 * i);
+      for (const name of ["draw", "q05", "q50", "q95"]) call[name].pop();
+    }
+    await route.fulfill({ json: live });
+  });
+  await page.reload();
+  const cells = page.locator('button[data-code="PJM"] .cells');
+  await expect(cells.locator("i")).toHaveCount(23);
+  await cells.scrollIntoViewIfNeeded();
+  const box = await cells.boundingBox();
+  if (!box) throw new Error("the row is not shown");
+  const point = (hour: number) =>
+    page.mouse.move(box.x + (box.width * (hour + 0.5)) / 24, box.y + box.height / 2);
+  const readout = page.locator(".board .tip");
+  await point(3);
+  await expect(readout).toContainText("PJM Interconnection, 3 am");
+  await point(2);
+  await expect(readout).toBeHidden();
+  await point(1);
+  await expect(readout).toContainText("PJM Interconnection, 1 am");
+});
+
 test("charts name what is pointed at", async ({ page }) => {
   const found = page.locator("#found");
   await found.getByText("Slackwatt's forecast, with a safety margin").hover();
@@ -161,11 +191,18 @@ test("the picture keeps up with the method as it is read", async ({ page, isMobi
   await steps.nth(3).getByRole("button").click();
   await expect(picture).toHaveAttribute("data-step", "3");
 
-  // On a phone held sideways it cannot stay next to the steps, so it shows the end.
+  // On a phone held sideways it cannot stay next to the steps, so it shows the end, even before the reader gets there.
+  const upright = page.viewportSize() ?? { width: 0, height: 0 };
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  await expect(picture).toHaveAttribute("data-step", "0");
   await page.setViewportSize({ width: 800, height: 390 });
-  await read(3);
-  await read(0);
   await expect(picture).toHaveAttribute("data-step", "3");
+  await read(0);
+  await page.waitForTimeout(200); // time enough to go back to the first step
+  expect(await picture.getAttribute("data-step")).toBe("3");
+  await page.setViewportSize(upright);
+  await read(0);
+  await expect(picture).toHaveAttribute("data-step", "0");
 
   // In a tall window the page ends before the last two steps get far.
   await page.setViewportSize({ width: 1100, height: 3000 });

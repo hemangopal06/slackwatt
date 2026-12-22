@@ -119,8 +119,10 @@ export function Steps(props: { steps: Step[]; call: Explained; meta: RegionMeta;
   const [step, setStep] = useState(0);
   const list = useRef<HTMLOListElement>(null);
   const last = props.steps.length - 1;
-  const [low, beside] = [useMedia(LOW), useMedia(BESIDE)];
-  useReading(list, beside ? 0.4 : 0.66, (n) => setStep(low ? last : Math.max(0, n - 1)));
+  const low = useMedia(LOW);
+  const line = useMedia(BESIDE) ? 0.4 : 0.66;
+  // Another height starts the count afresh, so turning a phone sideways and back shows at once.
+  useReading(list, low ? 0 : line, (n) => setStep(low ? last : Math.max(0, n - 1)));
   return (
     <div className="how">
       <Picture call={props.call} meta={props.meta} day={props.day} step={step} />

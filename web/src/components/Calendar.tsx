@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type CutYear, dayOf, hardest } from "../lib/cuts";
-import { num, pct, shortDate, vars } from "../lib/format";
+import { counted, pct, shortDate, vars } from "../lib/format";
 import { useEntrance } from "../lib/motion";
 import { useProbe } from "../lib/useProbe";
 import { Scroll } from "./Scroll";
@@ -47,7 +47,7 @@ function Year({ year, cuts, order }: CutYear & { order: number }) {
           width={SLOTS * 3}
           height={40}
           role="img"
-          aria-label={`${year}: cut back on ${n} days`}
+          aria-label={`${year}: cut back on ${counted(n, "day")}`}
           style={vars({ "--i": order })}
         />
         {at !== undefined && (
@@ -119,8 +119,10 @@ export function Calendar({ years }: { years: CutYear[] }) {
         </Scroll>
         <p className="soft">
           {days.length > LISTED
-            ? `The hardest ${LISTED} of ${num(days.length)} days with a cut.`
-            : `${days.length || "No"} days with a cut.`}
+            ? `The hardest ${LISTED} of ${counted(days.length, "day")} with a cut.`
+            : days.length > 0
+              ? `${counted(days.length, "day")} with a cut.`
+              : "No days with a cut."}
         </p>
       </details>
     </div>

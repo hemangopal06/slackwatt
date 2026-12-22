@@ -775,6 +775,9 @@ svg text.strong {
   font-variant-numeric: tabular-nums;
   transition: opacity 125ms ease;
 }
+.tip:empty {
+  display: none;
+}
 .scroll {
   overflow-x: auto;
 }

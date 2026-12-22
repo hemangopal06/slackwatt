@@ -1,4 +1,5 @@
 import type { Call, Issue } from "./data";
+import { counted } from "./format";
 
 export type Explained = Call & Required<Pick<Call, "before">>;
 
@@ -47,6 +48,6 @@ export function instruction({ draw, load }: Pick<Explained, "draw" | "load">): s
     ] as const
   ).filter(([, n]) => n > 0);
   if (said.length === 1) return `It may ${full ? "run in full" : off ? "not run" : "run in part"} all day.`;
-  const each = said.map(([how, n], i) => `${how} for ${n}${i ? "" : n === 1 ? " hour" : " hours"}`);
+  const each = said.map(([how, n], i) => `${how} for ${i ? n : counted(n, "hour")}`);
   return `It may run ${each.slice(0, -1).join(", ")} and ${each.at(-1)}.`;
 }

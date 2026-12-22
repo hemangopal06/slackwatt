@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { article, localDays, localHour } from "../lib/format";
+import { article, counted, localDays, localHour } from "../lib/format";
 
 const hour = (iso: string) => Date.parse(iso) / 3600000;
 const day = (iso: string) => Date.parse(iso) / 86400000;
@@ -30,6 +30,10 @@ it("gives the days when clocks change 23 and 25 hours", () => {
 it("reads the local hour across a clock change", () => {
   const at = (iso: string) => localHour(Date.parse(iso) / 1000, "America/New_York");
   expect([at("2025-11-02T04:00Z"), at("2025-11-02T05:00Z"), at("2025-11-02T06:00Z")]).toEqual([0, 1, 1]);
+});
+
+it("counts one day, but several days", () => {
+  expect([0, 1, 2, 1461].map((n) => counted(n, "day"))).toEqual(["0 days", "1 day", "2 days", "1,461 days"]);
 });
 
 it("chooses the article by how a number is said", () => {

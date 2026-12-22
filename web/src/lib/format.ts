@@ -5,6 +5,9 @@ export const num = (x: number, digits = 0) =>
 
 export const pct = (x: number, digits = 0) => `${num(100 * x, digits)}%`;
 
+/** "1 day", "2 days". */
+export const counted = (n: number, thing: string) => `${num(n)} ${thing}${n === 1 ? "" : "s"}`;
+
 /** Megawatts, switching to gigawatts once four digits stop being readable. */
 export const power = (mw: number) => (mw >= 10000 ? `${num(mw / 1000, 1)} GW` : `${num(mw)} MW`);
 
