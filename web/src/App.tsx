@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { Board } from "./components/Board";
 import { Findings } from "./components/Findings";
 import { Method } from "./components/Method";
-import { TrackRecord } from "./components/TrackRecord";
 import { Simulator } from "./components/Simulator";
+import { TrackRecord } from "./components/TrackRecord";
 import { getJson, type Live, type RegionMeta, type Study } from "./lib/data";
 
-export const REPO = "https://github.com/hemangopal06/slackwatt";
+import { REPO } from "./lib/repo";
 
 export function App() {
   const [data, setData] = useState<{ live: Live; regions: RegionMeta[]; study: Study }>();
@@ -28,7 +28,13 @@ export function App() {
         <nav className="wrap nav" aria-label="Main">
           <a className="mark" href="#top">
             <svg viewBox="0 0 32 32" aria-hidden="true">
-              <path d="M4 10c7 12 17 12 24 0" fill="none" stroke="#8fdccd" strokeWidth="3.4" strokeLinecap="round" />
+              <path
+                d="M4 10c7 12 17 12 24 0"
+                fill="none"
+                stroke="#8fdccd"
+                strokeWidth="3.4"
+                strokeLinecap="round"
+              />
               <path d="M4 25h24" stroke="#ffb27d" strokeWidth="3.4" strokeLinecap="round" />
             </svg>
             Slackwatt
@@ -62,9 +68,9 @@ export function App() {
       <footer>
         <div className="wrap">
           <p>
-            Built by Heman Naidu. Demand data: US Energy Information Administration, Form 930. Weather forecasts:
-            National Weather Service, archived by the Iowa Environmental Mesonet. Not affiliated with any grid
-            operator, and not operational advice. <a href={REPO}>Source code</a>
+            Built by Heman Naidu. Demand data: US Energy Information Administration, Form 930. Weather
+            forecasts: National Weather Service, archived by the Iowa Environmental Mesonet. Not affiliated
+            with any grid operator, and not operational advice. <a href={REPO}>Source code</a>
           </p>
         </div>
       </footer>

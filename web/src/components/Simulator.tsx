@@ -66,7 +66,13 @@ function Year({ year, cuts }: { year: number; cuts: Float32Array }) {
   return (
     <div className="yr">
       <span>{year}</span>
-      <canvas ref={ref} width={366 * 3} height={40} role="img" aria-label={`${year}: cut back on ${n} days`} />
+      <canvas
+        ref={ref}
+        width={366 * 3}
+        height={40}
+        role="img"
+        aria-label={`${year}: cut back on ${n} days`}
+      />
     </div>
   );
 }
@@ -175,13 +181,18 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
           </button>
         </div>
         <div aria-live="polite">
-          {error && <p className="bad">The hourly data could not be loaded ({error}). Pick the grid again to retry.</p>}
+          {error && (
+            <p className="bad">
+              The hourly data could not be loaded ({error}). Pick the grid again to retry.
+            </p>
+          )}
           {!error && !out && <p className="soft">Loading {meta.name}…</p>}
           {out && (
             <>
               <p className="verdict">
-                A <b>{power(load)}</b> data center would have kept <b>{pct(1 - out.curtailed, 2)}</b> of its energy. It
-                would have cut back in <b>{num(out.hoursCalled * HOURS_A_YEAR)}</b> hours a year, and{" "}
+                A <b>{power(load)}</b> data center would have kept <b>{pct(1 - out.curtailed, 2)}</b> of its
+                energy. It would have cut back in <b>{num(out.hoursCalled * HOURS_A_YEAR)}</b> hours a year,
+                and{" "}
                 {over < 0.05 ? (
                   <b>never pushed the grid past its record.</b>
                 ) : (
@@ -196,7 +207,6 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
                   <span />
                   <div className="months" aria-hidden="true">
                     {["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"].map((m, i) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: months repeat letters; position is identity
                       <span key={i}>{m}</span>
                     ))}
                   </div>

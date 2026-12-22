@@ -62,7 +62,11 @@ function Headline({ day, regions, tight }: { day: string; regions: number; tight
   }
   return (
     <h1>
-      On {longDate(day)}, <em>{count(tight)} of {regions} US grids</em> would ask a flexible data center to back off.
+      On {longDate(day)},{" "}
+      <em>
+        {count(tight)} of {regions} US grids
+      </em>{" "}
+      would ask a flexible data center to back off.
     </h1>
   );
 }
@@ -82,8 +86,8 @@ export function Board({ live, regions }: { live: Live; regions: RegionMeta[] }) 
         <Headline day={issue.target_day} regions={shown.length} tight={tight} />
         <div className="lede">
           <p>
-            AI data centers are queuing for years to connect, yet the grid is only full in its few tightest hours. If a
-            data center stepped aside in just those hours, more could plug in now.
+            AI data centers are queuing for years to connect, yet the grid is only full in its few tightest
+            hours. If a data center stepped aside in just those hours, more could plug in now.
           </p>
           <p>
             Slackwatt forecasts those hours a day ahead for 22 US grids, tells {power(total)} of hypothetical
@@ -113,12 +117,15 @@ export function Board({ live, regions }: { live: Live; regions: RegionMeta[] }) 
         </div>
       </div>
 
-      <section className="board" style={{ padding: 0 }} aria-label={`Instructions for ${y}-${m}-${d}, by region and local hour`}>
+      <section
+        className="board"
+        style={{ padding: 0 }}
+        aria-label={`Instructions for ${y}-${m}-${d}, by region and local hour`}
+      >
         <div className="row ticks" aria-hidden="true">
           <span>Local hour</span>
           <span className="cells">
             {Array.from({ length: 24 }, (_, h) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: hours of the day are their own identity
               <span key={h}>{h % 6 === 0 ? ["12 am", "6 am", "12 pm", "6 pm"][h / 6] : ""}</span>
             ))}
           </span>
@@ -134,13 +141,19 @@ export function Board({ live, regions }: { live: Live; regions: RegionMeta[] }) 
                 const isOpen = open === r.code;
                 return (
                   <Fragment key={r.code}>
-                    <Row meta={r} call={call} open={isOpen} toggle={() => setOpen(isOpen ? undefined : r.code)} />
+                    <Row
+                      meta={r}
+                      call={call}
+                      open={isOpen}
+                      toggle={() => setOpen(isOpen ? undefined : r.code)}
+                    />
                     {isOpen && (
                       <div className="detail">
                         <header>
                           <h3>{r.name}</h3>
                           <span className="soft">
-                            {num(call.load)} MW of flexible load, under a seasonal limit of {num(call.limit)} MW
+                            {num(call.load)} MW of flexible load, under a seasonal limit of {num(call.limit)}{" "}
+                            MW
                           </span>
                         </header>
                         <DayChart call={call} meta={r} />

@@ -1,0 +1,108 @@
+# Methods
+
+## The question
+
+A constant new load of $L$ megawatts joins a grid whose demand $D_t$ must stay under a limit $C_t$. The
+slack in hour $t$ is $S_t = C_t - D_t$. If the load can step aside, how large can $L$ be?
+
+[Norris et al. (2025)](https://nicholasinstitute.duke.edu/publications/rethinking-load-growth) answered
+this for 22 US balancing authorities with hindsight: the load knows $S_t$ exactly. In life it must decide the
+day before. [Zhang (2026)](https://zenodo.org/records/24801946) formalised the version without hindsight, studied
+it on Australian data, and ran a short US check on 14 regions using the forecasts that grid operators
+publish. This project asks the next question for the US: **how much of the hindsight figure can a
+forecaster built only from public data recover, and does it beat the forecasts operators already publish?**
+
+## Headroom
+
+The day before, the load is told it may draw up to $m_t$, so it draws $x_t = \min(L, \max(m_t, 0))$.
+Two terms bind it:
+
+- **Energy budget.** It gives up at most a share $\rho$ of its energy: $\operatorname{mean}(L - x_t)/L \le \rho$.
+- **Exceedance standard.** It breaks the limit in at most a share $v$ of hours:
+  $\operatorname{mean}(\mathbb 1[x_t > \max(S_t, 0)]) \le v$.
+
+Headroom is the largest $L$ that meets both. Each left-hand side can only rise with $L$, so bisection
+finds it ([`headroom.py`](../src/slackwatt/headroom.py)); the tests check that property on random inputs. The
+defaults are $\rho = 0.5\%$ and $v = 0.1\%$, about 9 hours a year. With hindsight, $m_t = S_t$ and the
+second term is met automatically.
+
+$C_t$ is the highest demand since 2016 in the same half of the year: April to October, or November to
+March, as in Norris et al. It is known only in retrospect, but it is the same for every arm, so comparisons
+between arms do not depend on it.
+
+## What the forecaster may know
+
+The forecast for local day $T$ is issued on day $T-1$ at about 17:20 UTC.
+
+| Input | Latest value used |
+| --- | --- |
+| Demand | the hour before $T-1$, 00:00 local |
+| National Weather Service station forecasts | the 12:00 UTC run on $T-1$ |
+| The operator's own day-ahead forecast | hours before $T$, 00:00 local, so never the day being forecast |
+
+[`test_leakage.py`](../tests/test_leakage.py) corrupts every value after these cut-offs and checks that no
+feature changes. Weather comes from an archive of forecasts *as issued*. A backtest that uses observed weather is
+assuming a perfect weather forecast.
+
+One leak remains and is small. Cleaning uses medians centred on each hour, so the backtest's idea of which
+readings were faulty draws on a few later days. Repeating the cleaning with data cut off at the issue time, for 60
+random days, changed or dropped 0.044% of the last week's hours by more than 1%.
+
+## Forecasters
+
+All models learn demand divided by its mean over the last 28 known days, so that one model serves regions fifty
+times apart in size. Each predicts nine quantiles from 1% to 99%.
+
+- **Boosted trees** (LightGBM), one ensemble per quantile, shared across regions.
+- **Neural network**: a residual network with learned region and hour embeddings. It outputs the median and
+  positive gaps, so its quantiles cannot cross.
+- **Deployed forecast**: the average of the two, quantile by quantile.
+- **Reference**: Tao Hong's "vanilla" regression from the load-forecasting competitions, a cubic in temperature
+  that varies by hour and month.
+
+Both main models minimise the pinball loss, $\max(q\,e, (q-1)\,e)$ with $e = y - \hat y_q$, whose minimiser is the
+$q$-th quantile.
+
+## Calibration
+
+A 95% quantile is a claim. For every quantile $q$ we score the last 365 known days by
+$r_i = (y_i - \hat y_{q,i})/w_i$, where $w_i$ is the width of the 5-95% range for that hour. We then shift tomorrow's
+quantile by $w_t$ times the $\lceil (n+1)q \rceil$-th smallest score. This is split conformal prediction with a
+moving window ([`calibrate.py`](../src/slackwatt/calibrate.py)). The textbook guarantee needs exchangeable data,
+which demand is not, so coverage is measured and reported, not assumed.
+
+## From forecast to instruction
+
+The load is told $m_t = C_t - (\hat y_{50,t} + \lambda\, s_t)$. For Slackwatt, $s_t$ is that hour's gap between the median
+and the 95% quantile, so the margin widens when the model is unsure. For the operators, who publish no uncertainty, $s_t$ is
+their average absolute error over the previous year.
+
+$\lambda$ is chosen on earlier years as the value that gives the most headroom while meeting both terms, with the
+finite-sample correction from conformal risk control, $(n R + 1)/(n+1) \le v$
+([`policy.py`](../src/slackwatt/policy.py)).
+
+## Evaluation
+
+- **Rolling origin.** Year $Y$ is forecast by models trained on days up to 29 December of $Y-1$. Training data start in
+  January 2018. The first forecast year is 2020, which only supplies calibration history.
+- **Design years and test years.** Choices were made on 2021 and 2022 and recorded in [decisions.md](decisions.md).
+  2023 to 2026 were then scored.
+- **Two measures of headroom.** *Headroom* is the largest load that would have met the terms in the test year, with
+  $\lambda$ already fixed. *Commitment* also fixes the load beforehand, then counts how often the limit was broken. The second
+  is what a real contract would feel like.
+- **Uncertainty.** The gain over operators is resampled by whole weeks, the same weeks in every region, because
+  weather is shared. Forecast errors are compared region by region with a Diebold-Mariano test on daily means and
+  Newey-West variance over seven lags.
+- **Fair comparison.** Every arm is scored on the same hours. Hours where the operator's forecast is missing or a
+  placeholder (outside 0.3 to 3 times recent demand) are dropped for all arms.
+
+## Limits
+
+- Peak demand is one constraint. Local lines and substations, spare generation, reserves, ramps and market rules also
+  decide what can connect. None are modelled.
+- Loads are hypothetical and added to one region at a time.
+- The historical demand has been revised since it was first published. The live forecast sees the first version.
+- The operator forecasts are those filed with EIA. Operators may hold better ones, and theirs are issued at times we do
+  not know, so they may have seen later information than ours.
+- Station weights are rough, hand-set population shares.
+- The test set contains one realisation of four years of weather. A 1-in-20-year cold snap may not be in it.

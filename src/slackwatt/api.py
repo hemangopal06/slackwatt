@@ -23,7 +23,6 @@ from pydantic import BaseModel, Field
 
 from slackwatt import __version__, ledger
 from slackwatt.headroom import exceedance_rate, headroom
-from slackwatt.live import Terms, load_terms
 from slackwatt.policy import RHO, V
 from slackwatt.regions import REGIONS
 
@@ -35,7 +34,7 @@ HOURS_A_YEAR = 8766
 
 
 def site_dir() -> Path:
-    """Folder holding `ledger/`, `backtest.parquet` and `terms.json`."""
+    """Folder holding `ledger/`, `backtest.parquet` and `study.json`."""
     return Path(os.environ.get("SLACKWATT_SITE", "web/public/data"))
 
 
@@ -71,8 +70,10 @@ def _latest() -> ledger.Entry:
 
 
 @lru_cache(maxsize=1)
-def _terms() -> dict[str, Terms]:
-    return load_terms(site_dir() / "terms.json")
+def _margins() -> dict[str, float]:
+    """Each region's margin as it was fixed before the test years that a simulation replays."""
+    study = json.loads((site_dir() / "study.json").read_text(encoding="utf-8"))
+    return {r["ba"]: r["margin"] for r in study["regions"]}
 
 
 @lru_cache(maxsize=len(REGIONS))
@@ -117,7 +118,9 @@ class SimulationRequest(BaseModel):
     region: str
     load_mw: float = Field(gt=0, le=200_000)
     trigger: Literal["slackwatt", "operator", "hindsight"] = "slackwatt"
-    margin: float | None = Field(default=None, ge=0, le=20, description="Defaults to ours")
+    margin: float | None = Field(
+        default=None, ge=0, le=20, description="Default: set before the test years"
+    )
 
 
 @app.get("/healthz")
@@ -183,7 +186,7 @@ def simulate(body: SimulationRequest) -> Simulation:
     code = _region(body.region)
     h = _hours(code)
     slack = h["limit"] - h["demand"]
-    margin = _terms()[code].margin if body.margin is None else body.margin
+    margin = _margins()[code] if body.margin is None else body.margin
     if body.trigger == "hindsight":
         called = slack
     elif body.trigger == "operator":

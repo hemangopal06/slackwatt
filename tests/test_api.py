@@ -27,8 +27,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             "regions": {"MISO": region},
         },
     )
-    terms = {"load": 20, "margin": 1.0, "warm_limit": 100, "cold_limit": 100}
-    (tmp_path / "terms.json").write_text(json.dumps({"MISO": terms}))
+    study = {"regions": [{"ba": "MISO", "margin": 1.0}]}
+    (tmp_path / "study.json").write_text(json.dumps(study))
     rng = np.random.default_rng(0)
     demand = 60 + 30 * rng.random(2000)
     pl.DataFrame({"demand": demand, "q50": demand + rng.normal(0, 2, 2000)}).with_columns(
@@ -38,7 +38,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         pl.lit(100.0).alias("limit"),
     ).write_parquet(tmp_path / "backtest.parquet")
     monkeypatch.setenv("SLACKWATT_SITE", str(tmp_path))
-    api._terms.cache_clear()
+    api._margins.cache_clear()
     api._hours.cache_clear()
     return TestClient(api.app)
 

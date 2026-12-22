@@ -1,0 +1,96 @@
+# Architecture
+
+Two paths share the same code: a **study**, run by hand when something changes, and a **daily run**, scheduled.
+
+```mermaid
+flowchart LR
+  EIA[EIA Form 930<br/>hourly demand] --> CL[Clean]
+  IEM[IEM archive of<br/>NWS forecasts] --> F
+  CL --> F[Point-in-time features]
+  F --> M[Trees + network]
+  M --> C[Rolling conformal<br/>calibration]
+  C --> P[Safety margin<br/>and instruction]
+
+  subgraph Study
+    P --> B[Backtest, tests,<br/>headroom study]
+    B --> R[docs/results.md<br/>study.json<br/>backtest.parquet]
+  end
+  subgraph Daily
+    P --> L[(Ledger<br/>record branch)]
+    L --> X[Score against<br/>published demand]
+    X --> J[live.json]
+  end
+  R --> S[Static website]
+  J --> S
+  R --> A[HTTP API<br/>container]
+  L --> A
+```
+
+## The daily run
+
+```mermaid
+sequenceDiagram
+  participant G as GitHub Actions
+  participant S as EIA and IEM
+  participant R as Release (model bundle)
+  participant L as record branch
+  participant P as GitHub Pages
+  Note over G: 17:20 UTC, again at 18:50 if needed
+  G->>R: download the bundle, check every hash
+  G->>S: demand since last year, 12Z weather run
+  alt inputs are stale
+    G-->>G: stop and open an issue
+  else
+    G->>G: features, forecast, calibrate, instruct
+    G->>L: append one JSON file, linked to the last by hash
+  end
+  G->>S: demand published since
+  G->>P: score past days, rebuild and deploy the site
+```
+
+## What is known when
+
+For a target day $T$ in US Eastern time:
+
+```mermaid
+gantt
+  dateFormat YYYY-MM-DD HH:mm
+  axisFormat %a %H:%M
+  section Known
+  Published demand            :done, 2026-12-20 00:00, 2026-12-22 00:00
+  12Z weather run arrives     :milestone, 2026-12-22 11:30, 0h
+  section Issue
+  Forecast committed 12:20    :crit, milestone, 2026-12-22 12:20, 0h
+  section Target
+  Day T is forecast           :active, 2026-12-23 00:00, 2026-12-24 00:00
+  section Score
+  Demand for T published 10:45 :milestone, 2026-12-24 10:45, 0h
+```
+
+## Modules
+
+| Module | Job |
+| --- | --- |
+| `ingest/eia930.py`, `ingest/mos.py` | Download and parse the two sources |
+| `clean.py` | Flag and repair reporting errors in demand |
+| `features.py`, `calendar.py` | Features, each tied to when it became known |
+| `models.py`, `neural.py` | The forecasters |
+| `backtest.py` | Yearly rolling-origin folds |
+| `calibrate.py` | Conformal calibration |
+| `headroom.py`, `policy.py` | The headroom solver and the choice of margin |
+| `evaluate.py`, `study.py`, `report.py` | Scores, the experiment, and every published number |
+| `live.py`, `bundle.py`, `ledger.py` | The daily run, the packaged model, the public record |
+| `export.py`, `api.py`, `cli.py` | Website files, HTTP API, command line |
+| `web/` | The website, including a TypeScript port of the solver |
+
+The solver exists twice, in Python and TypeScript, because the website simulates any load without a server.
+`tests/make_parity.py` writes cases from the Python version, and both test suites check them.
+
+## Where things live
+
+| What | Where | Why |
+| --- | --- | --- |
+| Code, results, backtest table | `main` | Reviewed and versioned together |
+| Issued forecasts | `record` branch | The daily job can write here without touching code |
+| Trained model | GitHub Release, pinned by tag | About 100 MB of binaries do not belong in git history |
+| Website | GitHub Pages | Free, static, nothing to keep running |

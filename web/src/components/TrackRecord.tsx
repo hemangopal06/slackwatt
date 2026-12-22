@@ -38,14 +38,15 @@ export function TrackRecord({ live }: { live: Live }) {
   const last = live.issues[0];
   const s = live.scores;
   const hours = s.reduce((a, d) => a + d.hours, 0);
-  const mean = (f: (d: Live["scores"][number]) => number) => s.reduce((a, d) => a + f(d) * d.hours, 0) / hours;
+  const mean = (f: (d: Live["scores"][number]) => number) =>
+    s.reduce((a, d) => a + f(d) * d.hours, 0) / hours;
   return (
     <section id="record">
       <header>
         <h2>The public track record</h2>
         <p>
-          Every forecast is committed to GitHub before the day it describes. Each one carries the fingerprint of the one
-          before, so none can be edited later without breaking the chain.
+          Every forecast is committed to GitHub before the day it describes. Each one carries the fingerprint
+          of the one before, so none can be edited later without breaking the chain.
         </p>
       </header>
       <div className="two">
@@ -54,7 +55,8 @@ export function TrackRecord({ live }: { live: Live }) {
             {live.ledger.length} {live.ledger.length === 1 ? "forecast" : "forecasts"} on record
           </h3>
           <p className="soft" style={{ marginBlock: "0.4rem 1rem" }}>
-            Latest: {shortDate(last.target_day)}, issued {last.issued_at.replace("T", " at ").slice(0, 19)} UTC.
+            Latest: {shortDate(last.target_day)}, issued {last.issued_at.replace("T", " at ").slice(0, 19)}{" "}
+            UTC.
           </p>
           <Verify paths={live.ledger} />
         </div>
@@ -62,8 +64,8 @@ export function TrackRecord({ live }: { live: Live }) {
           <h3>Scored so far</h3>
           {s.length === 0 ? (
             <p className="soft" style={{ marginTop: "0.4rem" }}>
-              Nothing yet. The first live forecast is scored once its day is over and the demand data is published,
-              about two days after it was issued.
+              Nothing yet. The first live forecast is scored once its day is over and the demand data is
+              published, about two days after it was issued.
             </p>
           ) : (
             <div className="scroll">
@@ -84,10 +86,22 @@ export function TrackRecord({ live }: { live: Live }) {
                     </td>
                     <td />
                     <td>
-                      <b>{num(mean((d) => d.mape), 1)}%</b>
+                      <b>
+                        {num(
+                          mean((d) => d.mape),
+                          1,
+                        )}
+                        %
+                      </b>
                     </td>
                     <td>
-                      <b>{num(mean((d) => d.operator_mape), 1)}%</b>
+                      <b>
+                        {num(
+                          mean((d) => d.operator_mape),
+                          1,
+                        )}
+                        %
+                      </b>
                     </td>
                     <td>
                       <b>{num(mean((d) => d.cover90))}%</b>

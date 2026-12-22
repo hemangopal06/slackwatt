@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ import polars as pl
 
 from slackwatt import ledger
 from slackwatt.evaluate import valid_operator
-from slackwatt.live import PUBLISHED, score
+from slackwatt.live import PUBLISHED, Terms, score
 from slackwatt.regions import REGIONS
 
 SHOWN_DAYS = 8
@@ -25,10 +26,15 @@ def _dump(path: Path, value: object) -> None:
 
 
 def static(
-    out: Path, forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]], study: dict[str, Any]
+    out: Path,
+    forecasts: pl.DataFrame,
+    lim: dict[str, tuple[float, float]],
+    study: dict[str, Any],
+    terms: dict[str, Terms],
 ) -> None:
     """Study results and the hourly backtest. Changes only when the study is re-run."""
     _dump(out / "study.json", study)
+    _dump(out / "terms.json", {k: asdict(v) for k, v in terms.items()})
     _dump(
         out / "regions.json",
         [{"code": r.code, "name": r.name, "tz": r.tz, "group": r.group} for r in REGIONS.values()],

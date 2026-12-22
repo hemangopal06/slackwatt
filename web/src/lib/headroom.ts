@@ -43,13 +43,7 @@ export function outcome(load: number, called: Series, slack: Series): Outcome {
 }
 
 /** Largest load within the energy budget `rho` and the exceedance standard `v`. */
-export function headroom(
-  slack: Series,
-  rho: number,
-  called: Series = slack,
-  v = 0,
-  tol = 0.5,
-): Outcome {
+export function headroom(slack: Series, rho: number, called: Series = slack, v = 0, tol = 0.5): Outcome {
   if (slack.length === 0 || slack.length !== called.length) {
     throw new Error("slack and called must be non-empty and the same length");
   }

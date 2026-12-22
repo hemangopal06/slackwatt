@@ -94,7 +94,11 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
           <path d={line(call.q50)} fill="none" stroke="var(--teal)" strokeWidth="2" strokeLinejoin="round" />
           {actual && (
             <path
-              d={actual.map((d, i) => (d === null ? "" : `${i && actual[i - 1] !== null ? "L" : "M"}${x(i)},${y(d)}`)).join("")}
+              d={actual
+                .map((d, i) =>
+                  d === null ? "" : `${i && actual[i - 1] !== null ? "L" : "M"}${x(i)},${y(d)}`,
+                )
+                .join("")}
               fill="none"
               stroke="var(--ink)"
               strokeWidth="2"
@@ -104,14 +108,25 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
           {at !== undefined && (
             <g>
               <line x1={x(at)} x2={x(at)} y1={M.top} y2={H - M.bottom} stroke="var(--soft)" />
-              <circle cx={x(at)} cy={y(call.q50[at])} r="5" fill="var(--teal)" stroke="#fff" strokeWidth="2" />
+              <circle
+                cx={x(at)}
+                cy={y(call.q50[at])}
+                r="5"
+                fill="var(--teal)"
+                stroke="#fff"
+                strokeWidth="2"
+              />
             </g>
           )}
         </svg>
         {at !== undefined && (
           <div
             className="tip"
-            style={{ left: `${(x(at) / W) * 100}%`, top: 0, transform: `translateX(${at > n / 2 ? "calc(-100% - 12px)" : "12px"})` }}
+            style={{
+              left: `${(x(at) / W) * 100}%`,
+              top: 0,
+              transform: `translateX(${at > n / 2 ? "calc(-100% - 12px)" : "12px"})`,
+            }}
           >
             <strong>{clock(call.hours[at], meta.tz)}</strong>
             <br />

@@ -51,6 +51,12 @@ def stored(model: str, first: int = FIRST_FOLD, last: int = 9999) -> pl.DataFram
     return pl.concat([pl.read_parquet(f) for f in keep]).sort("ba", "valid")
 
 
+def tested(model: str) -> bool:
+    """Whether a model was run on the held-out years. Some variants only informed the design."""
+    folder = lake_dir() / "forecasts" / model
+    return model == "ensemble" or any(int(f.stem) >= TEST_START for f in folder.glob("*.parquet"))
+
+
 def summary(df: pl.DataFrame) -> dict[str, float]:
     """One row of a model table: the mean over regions, so small grids count as much as large."""
     s = scores(df)
@@ -154,7 +160,7 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     interval = st.bootstrap_gain(data, rows, years)
     region = st.against_operators(test)
     models = pl.DataFrame(
-        [{"model": m} | summary(st.held_out(calibrate(stored(m)))) for m in NAMES]
+        [{"model": m} | summary(st.held_out(calibrate(stored(m)))) for m in NAMES if tested(m)]
     )
     sens = pl.DataFrame(
         [
@@ -172,6 +178,8 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     head: dict[str, dict[str, float]] = {}
     for r in mean.iter_rows(named=True):
         head.setdefault(r["ba"], {})[r["arm"]] = r["load"]
+    first = rows.filter(pl.col("year") == TEST_START, pl.col("arm") == "model_margin")
+    before = dict(first.select("ba", "margin").iter_rows())
     days = test["day"]
     study: dict[str, Any] = {
         "period": [str(days.min()), str(days.max())],
@@ -196,11 +204,12 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         "regions": [
             {k: r[k] for k in ("ba", "mape", "operator_mape", "dm_t", "cover90")}
             | {"headroom": head[r["ba"]]}
-            | {"load": terms[r["ba"]].load, "margin": terms[r["ba"]].margin}
+            # The simulator replays the test years, so it gets the margin fixed before them.
+            | {"load": terms[r["ba"]].load, "margin": before[r["ba"]]}
             for r in region.iter_rows(named=True)
         ],
     }
-    export.static(out, test, lim, study)
+    export.static(out, test, lim, study, terms)
     tables = {
         "arms": pl.DataFrame([{"arm": a} | v for a, v in arms.items()]),
         "arms_by_year": by_year,

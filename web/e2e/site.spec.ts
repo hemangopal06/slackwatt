@@ -21,8 +21,7 @@ test("the board opens into an hourly forecast", async ({ page }) => {
 
 test("a bigger data center gives up more energy", async ({ page }) => {
   const lab = page.locator("#try");
-  const kept = async () =>
-    Number((await lab.locator(".verdict b").nth(1).textContent())?.replace("%", ""));
+  const kept = async () => Number((await lab.locator(".verdict b").nth(1).textContent())?.replace("%", ""));
   await expect(lab.locator(".verdict")).toBeVisible();
   const slider = lab.getByRole("slider");
   await slider.press("Home");
