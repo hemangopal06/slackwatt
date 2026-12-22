@@ -94,7 +94,7 @@ MUTATIONS = [
     ("daily.yml", """[ -n "$(unfinished '<')" ]""", """[ -z "$(unfinished '<')" ]""", "schedule"),
     ("timer.yml", "$utc -lt 1720", "$utc -lt 1820", "schedule"),
     ("timer.yml", "$utc -ge 0400", "$utc -ge 0200", "schedule"),
-    ("timer.yml", "TZ=EST5EDT", "TZ=UTC0", "schedule"),
+    ("timer.yml", "TZ=America/New_York", "TZ=UTC", "schedule"),
     ("timer.yml", "now + 86400", "now", "schedule"),
     ("timer.yml", "curl -sfL", "curl -sf", "schedule"),
     ("timer.yml", '"$wait" -lt 60', '"$wait" -lt 0', "schedule"),

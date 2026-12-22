@@ -6,9 +6,11 @@ still and with stand-ins for the commands, which write down what they were asked
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
+import sys
 import textwrap
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
@@ -27,6 +29,8 @@ DAILY, TIMER, MANUAL = (
 )
 STARTS = re.findall(r'cron: "(\d+) (\d+) \* \* \*"', DAILY)
 WAIT = 120  # minutes; a setting on GitHub, which the manual gives
+# Git's bash on Windows knows only the old name of the zone, and Ubuntu 26.04 only the new one.
+EASTERN = "EST5EDT" if sys.platform == "win32" else "America/New_York"
 START, NEXT_WAIT = (f"gh workflow run {name}.yml --ref main" for name in ("daily", "timer"))
 
 
@@ -52,8 +56,8 @@ exec 3>&1
 date() {{
   case "$*" in
     +%s) echo $NOW ;;
-    *%H%M) printf '%02d%02d\\n' $((NOW / 3600 % 24)) $((NOW / 60 % 60)) ;;
-    *) command date "$@" ;;
+    "-u +%H%M") command date -u -d "@$NOW" +%H%M ;;
+    *) TZ=${{TZ/America\\/New_York/{EASTERN}}} command date "$@" ;;
   esac
 }}
 {stand_ins}
@@ -204,21 +208,33 @@ gh() {{
 
 
 @pytest.mark.skipif(not shutil.which("jq"), reason="needs jq, which GitHub's machines have")
-def test_a_run_of_the_timer_that_is_six_hours_old_is_stuck() -> None:
-    stand_ins = """
-gh() {
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [
+        ([("completed", 1)], [NEXT_WAIT]),
+        ([("completed", 1), ("waiting", 7)], ["gh run cancel 2", NEXT_WAIT]),
+        ([("completed", 1), ("waiting", 5)], []),
+        ([("in_progress", 2), ("pending", 0)], []),
+    ],
+)
+def test_a_run_of_the_timer_that_is_six_hours_old_is_stuck(
+    runs: list[tuple[str, int]], expected: list[str]
+) -> None:
+    """`runs` is GitHub's list of them: state and age in hours."""
+    now = datetime.now(UTC)
+    rows = [
+        {"databaseId": n, "status": state, "createdAt": f"{now - timedelta(hours=age):%FT%TZ}"}
+        for n, (state, age) in enumerate(runs, 1)
+    ]
+    stand_ins = f"""
+gh() {{
   case "$*" in
-    "run list"*) jq -r "${@: -1}" <<< "$RUNS" ;;
+    "run list"*) jq -r "${{@: -1}}" <<< '{json.dumps(rows)}' ;;
     *) echo "> gh $*" >&3 ;;
   esac
-}
-ago() { command date -u -d "$1 hours ago" +%FT%TZ; }
-entry() { echo "{\\"databaseId\\": $1, \\"status\\": \\"$2\\", \\"createdAt\\": \\"$(ago $3)\\"}"; }
-RUNS="[$(entry 1 completed 1), $(entry 2 waiting 7)$MORE]\""""
+}}"""
     text = step(DAILY, "Start the timer again if it has stopped")
-    now = utc("2026-12-23T12:00")
-    assert run(text, stand_ins, now) == [(0, ["gh run cancel 2", NEXT_WAIT])]
-    assert run(text, 'MORE=", $(entry 3 waiting 5)"' + stand_ins, now) == [(0, [])]
+    assert run(text, stand_ins, [now]) == [(0, expected)]
 
 
 def test_the_manual_gives_the_same_times() -> None:

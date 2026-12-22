@@ -97,7 +97,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 135 tests, no downloads needed
+uv run pytest -n auto                 # 138 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 

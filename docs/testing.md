@@ -1,7 +1,7 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 135 tests; no downloads needed
+uv run pytest -n auto                          # 138 tests; no downloads needed
 cd web && npm test                             # 25 unit tests of the browser code
 npm run build && npm run e2e                   # 14 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only

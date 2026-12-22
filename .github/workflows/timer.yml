@@ -16,7 +16,7 @@ jobs:
       - name: Start the daily job if the website lacks tomorrow's forecast
         run: |
           now=$(date +%s); utc=$(date -u -d "@$now" +%H%M)
-          day=$(TZ=EST5EDT date -d "@$((now + 86400))" +%Y/%F) # days are counted on the Eastern clock
+          day=$(TZ=America/New_York date -d "@$((now + 86400))" +%Y/%F) # days are counted on the Eastern clock
           if [ $utc -ge 0400 ] && [ $utc -lt 1720 ]; then
             echo "The next forecast can be made from 17:20 UTC on."
           elif curl -sfL -m 60 -o /dev/null "https://${GH_REPO%/*}.github.io/${GH_REPO#*/}/data/ledger/$day.json"; then
