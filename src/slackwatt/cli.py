@@ -1,0 +1,137 @@
+"""Command line. Each command is one stage; `slackwatt --help` lists them in running order."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Annotated
+
+import polars as pl
+import typer
+
+from slackwatt import ledger
+from slackwatt.config import lake_dir, raw_dir
+
+app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
+SITE = Path("web/public/data")
+RECORD = Path("record")
+BUNDLE = Path("bundle")
+
+
+@app.callback()
+def setup(verbose: bool = False) -> None:
+    logging.basicConfig(
+        level="DEBUG" if verbose else "INFO", format="%(asctime)s %(levelname)s %(message)s"
+    )
+    logging.getLogger("httpx").setLevel("WARNING")
+
+
+@app.command()
+def ingest(first_year: int = 2016, weather_from: int = 2018) -> None:
+    """Download demand and archived weather forecasts, then clean demand (about 45 minutes)."""
+    from slackwatt.clean import clean_demand
+    from slackwatt.ingest import eia930, mos
+    from slackwatt.regions import STATIONS
+
+    today = datetime.now(UTC).date()
+    paths = eia930.download(raw_dir() / "eia930", eia930.periods(date(first_year, 1, 1), today))
+    lake_dir().mkdir(parents=True, exist_ok=True)
+    clean_demand(eia930.read(paths)).write_parquet(lake_dir() / "demand.parquet")
+    mos.backfill(raw_dir() / "mos", STATIONS, range(today.year, weather_from - 1, -1))
+
+
+@app.command()
+def features(through: Annotated[datetime, typer.Option(formats=["%Y-%m-%d"])]) -> None:
+    """Build the point-in-time feature table."""
+    from slackwatt.backtest import dataset
+
+    print(dataset(through.date(), refresh=True).shape)
+
+
+@app.command()
+def backtest(model: str, years: str, threads: int = 8) -> None:
+    """Forecast whole years with models trained only on earlier ones. MODEL: boosted|neural|vanilla.
+
+    YEARS is comma-separated; run several processes to use more cores.
+    """
+    from slackwatt.backtest import run_fold
+    from slackwatt.models import Boosted, Forecaster, Vanilla
+
+    data = pl.read_parquet(lake_dir() / "features.parquet")
+    for y in years.split(","):
+        m: Forecaster
+        if model == "boosted":
+            m = Boosted(threads=threads)
+        elif model == "vanilla":
+            m = Vanilla()
+        elif model == "neural":
+            import torch
+
+            from slackwatt.neural import Neural
+
+            torch.set_num_threads(threads)
+            m = Neural()
+        else:
+            raise typer.BadParameter(f"unknown model {model!r}")
+        run_fold(data, int(y), m, lake_dir() / "forecasts" / model)
+
+
+@app.command()
+def study(out: Path = SITE) -> None:
+    """Score the backtest, run the headroom experiment, and write the website's static data."""
+    from slackwatt.report import publish
+
+    publish(out)
+
+
+@app.command()
+def train(out: Path = BUNDLE) -> None:
+    """Fit the deployed model on all history and write a bundle."""
+    from slackwatt.report import train_bundle
+
+    print(train_bundle(out))
+
+
+@app.command()
+def issue(bundle: Path = BUNDLE, record: Path = RECORD, dry_run: bool = False) -> None:
+    """Forecast tomorrow and append it to the ledger."""
+    from slackwatt import bundle as bundles
+    from slackwatt import live
+
+    now = datetime.now(UTC)
+    day = now.date() + timedelta(1)
+    model, terms, history, ident = bundles.load(bundle)
+    demand = live.fetch_demand(raw_dir() / "eia930", now.date())
+    weather = live.fetch_weather(now.date())
+    fresh = live.check_inputs(demand, weather, now.date())
+    past = live.raw_from_ledger(list(ledger.entries(record)))
+    seen = pl.concat([history, past.select(history.columns)]) if past.height else history
+    fc = live.forecast(model, demand, weather, seen, day).filter(pl.col("ba").is_in(fresh))
+    body = live.entry(fc, terms, day, datetime.now(UTC), ident)
+    ledger.verify(record)
+    if dry_run:
+        print(json.dumps(body)[:400])
+        return
+    path = ledger.append(record, body)
+    print(f"issued {day} for {len(body['regions'])} regions: {path}")
+
+
+@app.command()
+def export(out: Path = SITE, record: Path = RECORD) -> None:
+    """Score past forecasts and write the website's live data."""
+    from slackwatt import export as site
+    from slackwatt import live
+
+    site.live(out, record, live.fetch_demand(raw_dir() / "eia930", datetime.now(UTC).date()))
+
+
+@app.command()
+def verify(record: Path = RECORD) -> None:
+    """Check every link in the ledger."""
+    print(f"{ledger.verify(record)} entries, chain intact")
+
+
+if __name__ == "__main__":
+    app()

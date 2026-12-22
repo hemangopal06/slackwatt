@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import numpy.typing as npt
 import polars as pl
@@ -100,3 +102,22 @@ class Neural:
             for n, c in zip(torch.split(num, 65536), torch.split(cat, 65536), strict=True)
         ]
         return torch.cat(parts).numpy()
+
+    def save(self, path: Path) -> None:
+        state = {
+            "net": self.net.state_dict(),
+            "mean": torch.from_numpy(self.mean),
+            "std": torch.from_numpy(self.std),
+        }
+        torch.save(state, path)
+
+    @classmethod
+    def load(cls, path: Path) -> Neural:
+        # weights_only: a bundle may hold tensors, never code.
+        state = torch.load(path, weights_only=True)
+        n = cls()
+        n.mean, n.std = state["mean"].numpy(), state["std"].numpy()
+        n.net = _Net()
+        n.net.load_state_dict(state["net"])
+        n.net.eval()
+        return n

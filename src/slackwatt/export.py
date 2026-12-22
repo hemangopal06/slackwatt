@@ -1,0 +1,116 @@
+"""Writes the files the website reads. The site is static: these files are its whole backend."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import polars as pl
+
+from slackwatt import ledger
+from slackwatt.evaluate import valid_operator
+from slackwatt.live import PUBLISHED, score
+from slackwatt.regions import REGIONS
+
+SHOWN_DAYS = 8
+
+
+def _dump(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+
+
+def static(
+    out: Path, forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]], study: dict[str, Any]
+) -> None:
+    """Study results and the hourly backtest. Changes only when the study is re-run."""
+    _dump(out / "study.json", study)
+    _dump(
+        out / "regions.json",
+        [{"code": r.code, "name": r.name, "tz": r.tz, "group": r.group} for r in REGIONS.values()],
+    )
+    warm = pl.col("day").dt.month().is_between(4, 10)
+    table = pl.DataFrame([(k, *v) for k, v in lim.items()], schema=["ba", "_w", "_c"], orient="row")
+    df = (
+        forecasts.join(table, on="ba")
+        .filter(pl.col("demand").is_not_null())
+        .select(
+            "ba",
+            "day",
+            "hour",
+            "valid",
+            pl.col("demand").round().cast(pl.Int32),
+            *(pl.col(c).round().cast(pl.Int32) for c in PUBLISHED),
+            pl.col("operator_forecast").round().cast(pl.Int32).alias("operator"),
+            pl.when(warm).then("_w").otherwise("_c").round().cast(pl.Int32).alias("limit"),
+            valid_operator().alias("compared"),
+        )
+        .sort("ba", "valid")
+    )
+    df.write_parquet(out / "backtest.parquet", compression="zstd", compression_level=15)
+    (out / "hours").mkdir(exist_ok=True)
+    both = df.filter("compared")
+    for code in REGIONS:
+        g = both.filter(pl.col("ba") == code)
+        cols = [(g["valid"].dt.epoch("s") // 3600).to_numpy()]
+        cols += [g[c].to_numpy() for c in ("demand", "q50", "q95", "operator", "limit")]
+        np.stack(cols).astype("<i4").tofile(out / "hours" / f"{code}.bin")
+
+
+def _ape(column: str) -> pl.Expr:
+    return 100 * ((pl.col(column) - pl.col("demand")).abs() / pl.col("demand")).mean()
+
+
+def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
+    """The ledger, the latest forecasts with outcomes, and running scores."""
+    book = list(ledger.entries(record))
+    if not book:
+        raise ValueError("the ledger is empty")
+    ledger.verify(record)
+    shutil.rmtree(out / "ledger", ignore_errors=True)
+    shutil.copytree(record, out / "ledger")
+    s = score(book, demand)
+
+    actual = {
+        (r["ba"], r["valid"]): round(r["demand"]) for r in s.iter_rows(named=True)
+    }  # fmt: skip
+    issues = []
+    for e in reversed(book[-SHOWN_DAYS:]):
+        regions = {}
+        for code, r in e["regions"].items():
+            seen = [
+                actual.get((code, datetime.fromtimestamp(h, UTC).replace(tzinfo=None)))
+                for h in r["hours"]
+            ]
+            regions[code] = {k: v for k, v in r.items() if k != "raw"}
+            if any(x is not None for x in seen):
+                regions[code]["demand"] = seen
+        issues.append({k: e[k] for k in ("target_day", "issued_at", "hash")} | {"regions": regions})
+
+    fair = s.filter(pl.col("operator_forecast").is_between(0.3 * pl.col("q50"), 3 * pl.col("q50")))
+    days = (
+        fair.group_by("target_day")
+        .agg(
+            pl.col("ba").n_unique().alias("regions"),
+            _ape("q50").alias("mape"),
+            _ape("operator_forecast").alias("operator_mape"),
+            (100 * pl.col("demand").is_between("q05", "q95").mean()).alias("cover90"),
+            pl.len().alias("hours"),
+            pl.col("over_limit").sum().alias("hours_over"),
+        )
+        .sort("target_day", descending=True)
+        .rename({"target_day": "day"})
+    )
+    _dump(
+        out / "live.json",
+        {
+            "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "issues": issues,
+            "scores": days.to_dicts(),
+            "ledger": [p.relative_to(record).as_posix() for p in ledger.files(record)],
+        },
+    )
