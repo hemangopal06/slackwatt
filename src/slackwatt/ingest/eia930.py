@@ -1,0 +1,71 @@
+"""Hourly demand and operators' own day-ahead forecasts, from EIA Form 930 bulk files."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable
+from datetime import date
+from pathlib import Path
+
+import duckdb
+import httpx
+import polars as pl
+
+from slackwatt.config import USER_AGENT
+from slackwatt.regions import REGIONS
+
+log = logging.getLogger(__name__)
+
+URL = "https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_{}.csv"
+
+
+def periods(first: date, last: date) -> list[str]:
+    """Names of the half-year files that cover [first, last], oldest first."""
+    halves = [(y, h) for y in range(first.year, last.year + 1) for h in (1, 2)]
+    lo, hi = (first.year, 1 + (first.month > 6)), (last.year, 1 + (last.month > 6))
+    return [f"{y}_{'Jan_Jun' if h == 1 else 'Jul_Dec'}" for y, h in halves if lo <= (y, h) <= hi]
+
+
+def download(out: Path, names: Iterable[str], refresh: bool = False) -> list[Path]:
+    """Download half-year files. `refresh` re-downloads ones that already exist."""
+    out.mkdir(parents=True, exist_ok=True)
+    paths = []
+    transport = httpx.HTTPTransport(retries=3)
+    headers = {"User-Agent": USER_AGENT}
+    with httpx.Client(timeout=300, transport=transport, headers=headers) as client:
+        for name in names:
+            path = out / f"EIA930_BALANCE_{name}.csv"
+            if refresh or not path.exists():
+                tmp = path.with_suffix(".tmp")
+                with client.stream("GET", URL.format(name)) as r, tmp.open("wb") as f:
+                    r.raise_for_status()
+                    for chunk in r.iter_bytes(1 << 20):
+                        f.write(chunk)
+                tmp.replace(path)
+                log.info("EIA %s: %.0f MB", name, path.stat().st_size / 1e6)
+            paths.append(path)
+    return paths
+
+
+def read(paths: Iterable[Path]) -> pl.DataFrame:
+    """Read half-year files into (ba, valid, demand_raw, operator_forecast).
+
+    EIA stamps each hour by its end. We stamp by start, so `valid` 17:00 means 17:00-18:00.
+    As in Norris et al. (2025), EIA's adjusted value is used when there is one.
+    """
+    files = [str(p) for p in paths]
+    con = duckdb.connect()
+    num = "try_cast(replace(\"{}\", ',', '') as double)"
+    query = f"""
+        select "Balancing Authority" as ba,
+               strptime("UTC Time at End of Hour", '%m/%d/%Y %-I:%M:%S %p')
+                   - interval 1 hour as valid,
+               coalesce({num.format("Demand (MW) (Adjusted)")}, {num.format("Demand (MW)")})
+                   as demand_raw,
+               {num.format("Demand Forecast (MW)")} as operator_forecast
+        from read_csv($files, all_varchar = true, union_by_name = true, header = true)
+        where "Balancing Authority" in (select unnest($codes))
+        order by ba, valid
+    """  # noqa: S608 - column names are constants; values are bound parameters
+    rel = con.sql(query, params={"files": files, "codes": list(REGIONS)})
+    return rel.pl()
