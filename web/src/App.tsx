@@ -72,9 +72,10 @@ export function App() {
       <footer>
         <div className="wrap">
           <p>
-            Built by Heman Naidu. Demand data: US Energy Information Administration, Form 930. Weather
-            forecasts: National Weather Service, archived by the Iowa Environmental Mesonet. Not affiliated
-            with any grid operator, and not operational advice. <a href={REPO}>Source code</a>
+            Built by Heman Naidu with Claude Code, an AI coding agent. Demand data: US Energy Information
+            Administration, Form 930. Weather forecasts: National Weather Service, archived by the Iowa
+            Environmental Mesonet. Not affiliated with any grid operator, and not operational advice.{" "}
+            <a href={REPO}>Source code</a>
           </p>
         </div>
       </footer>
