@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from datetime import date, datetime
 from pathlib import Path
 
@@ -37,6 +38,27 @@ def test_mos_paces_itself_and_waits_when_asked_to(monkeypatch: pytest.MonkeyPatc
         df = mos.fetch(client, "KMSP", datetime(2026, 12, 20), datetime(2026, 12, 21))
     assert df.height == 2
     assert waits == [mos.PAUSE, 5, mos.PAUSE]
+
+
+def test_mos_turns_to_the_other_address_and_stays_with_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mos.time, "sleep", lambda _: None)
+    first, second = (httpx.URL(u).host for u in mos.URLS)
+    asked = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.host)
+        if request.url.host == first:
+            raise httpx.ConnectTimeout("no answer")
+        return httpx.Response(200, text=MOS)
+
+    urls = deque(mos.URLS)
+    with httpx.Client(transport=httpx.MockTransport(reply)) as client:
+        for station in ("KMSP", "KATL"):
+            day = datetime(2026, 12, 20)
+            assert mos.fetch(client, station, day, day, urls=urls).height == 2
+    assert asked == [first, second, second]
 
 
 def test_mos_gives_up_loudly(monkeypatch: pytest.MonkeyPatch) -> None:

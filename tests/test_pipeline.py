@@ -81,7 +81,7 @@ def test_the_whole_live_path(
     assert page["scores"][0]["regions"] == len(REGIONS)
     # The targets are judged on the same hours as the scores by day.
     goals = page["trial"]["targets"]
-    assert (page["trial"]["due"], page["trial"]["scored"], goals["on_time"]["now"]) == (1, 1, 1)
+    assert (page["trial"]["days"], page["trial"]["scored"]) == ([DAY.isoformat()], 1)
     for name in ("cover90", "mape"):
         assert goals[name]["now"] == pytest.approx(page["scores"][0][name])
     assert goals["over"]["now"] == pytest.approx(100 * page["scores"][0]["hours_over"] / s.height)
@@ -142,6 +142,10 @@ def test_draw_respects_limit_and_load() -> None:
     raw = fc.with_columns(calibrated=False)
     with pytest.raises(ValueError, match="calibrate"):
         live.entry(raw, terms, DAY, datetime(2024, 11, 9, 17, tzinfo=UTC), "m")
+    # A slow run can end after midnight in the East. What it made is no longer a forecast.
+    assert live.entry(fc, terms, DAY, datetime(2024, 11, 10, 4, 59, 59, tzinfo=UTC), "m")
+    with pytest.raises(ValueError, match="has begun"):
+        live.entry(fc, terms, DAY, datetime(2024, 11, 10, 5, tzinfo=UTC), "m")
 
 
 @pytest.fixture
@@ -223,8 +227,10 @@ def test_a_silent_station_costs_at_most_its_own_region(
     today = date(2024, 11, 9)
     alone, one_of_many = (next(iter(REGIONS[c].stations)) for c in ("PSCO", "PJM"))
     silent = {alone, one_of_many}
+    urls = []
 
     def fetch(_: object, station: str, *args: object, **kw: object) -> pl.DataFrame:
+        urls.append(kw["urls"])
         if station in silent:
             raise SourceError(station)
         return weather.filter(pl.col("station") == station)
@@ -232,6 +238,7 @@ def test_a_silent_station_costs_at_most_its_own_region(
     monkeypatch.setattr(mos, "fetch", fetch)
     got = live.fetch_weather(today)
     assert set(STATIONS) - set(got["station"]) == silent
+    assert all(u is urls[0] for u in urls)  # so they all remember which address answers
     assert live.check_inputs(demand, got, today) == {"PSCO": "late"}
 
     # Seven silent stations are an eighth of them all, yet every region still has enough.
@@ -260,18 +267,76 @@ def test_a_region_back_after_a_year_waits_for_the_next_bundle() -> None:
         live.keep_ready(fc.with_columns(calibrated=pl.lit(False)), {})
 
 
-@pytest.mark.parametrize(("option", "code"), [([], 75), (["--last-chance"], 1)])
+def at(hour: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sets the clock to an Eastern hour of the day before DAY."""
+    now = datetime(DAY.year, DAY.month, DAY.day - 1, hour, tzinfo=live.EASTERN)
+    monkeypatch.setattr(live, "eastern_now", lambda: now)
+
+
+def test_backup_runs_leave_out_late_regions_and_issue_a_day_once(
+    packed: tuple[Path, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demand = make_demand(datetime(2024, 7, 1), datetime(2024, 11, 9, 8))
+    weather = make_mos(datetime(2024, 11, 1), datetime(2024, 11, 10))
+    late = (pl.col("ba") == "CISO") & (pl.col("valid") >= datetime(2024, 11, 9, 2))
+    monkeypatch.setattr(live, "fetch_demand", lambda *_: demand.filter(~late))
+    monkeypatch.setattr(live, "fetch_weather", lambda _: weather)
+    at(13, monkeypatch)
+    args = ["issue", "--bundle", str(packed[0]), "--record", str(tmp_path)]
+
+    first = CliRunner().invoke(cli.app, args)
+    assert (first.exit_code, "demand for CISO" in first.output) == (75, True)
+    assert ledger.files(tmp_path) == []
+
+    backup = CliRunner().invoke(cli.app, [*args, "--without-late"])
+    assert backup.exit_code == 0, backup.output
+    (path,) = ledger.files(tmp_path)
+    entry = json.loads(path.read_text(encoding="utf-8"))
+    assert (path.stem, entry["left_out"]) == (DAY.isoformat(), {"CISO": "late"})
+    assert entry["issued_at"] == "2024-11-09T18:00:00Z"
+
+    issued = path.read_bytes()
+    another = CliRunner().invoke(cli.app, [*args, "--without-late"])
+    assert (another.exit_code, "already on record" in another.output) == (0, True)
+    assert [p.read_bytes() for p in ledger.files(tmp_path)] == [issued]
+
+
+@pytest.mark.parametrize(("hour", "early"), [(0, True), (10, True), (11, False), (23, False)])
+def test_a_run_that_starts_after_midnight_reports_a_missed_day(
+    hour: int, early: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GitHub can start the evening's run hours late. By then the day it was for has begun."""
+
+    def load(_: object) -> None:
+        raise httpx.ConnectError("went ahead")
+
+    monkeypatch.setattr(bundle, "load", load)
+    at(hour, monkeypatch)
+    args = ["issue", "--record", str(tmp_path), "--without-late"]
+    r = CliRunner().invoke(cli.app, args)
+    assert ("no forecast for 2024-11-09" in r.output) is early
+    assert r.exit_code == 1
+    assert isinstance(r.exception, SystemExit) is early
+
+    (tmp_path / "2024").mkdir()
+    (tmp_path / "2024/2024-11-09.json").touch()  # an earlier run had made it
+    r = CliRunner().invoke(cli.app, args)
+    assert r.exit_code == (0 if early else 1)
+
+
+@pytest.mark.parametrize("option", [[], ["--without-late"]])
 @pytest.mark.parametrize("error", [httpx.ConnectError("down"), SourceError("a web page")])
 def test_a_source_that_is_down_is_tried_again(
-    option: list[str], code: int, error: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    option: list[str], error: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def down(*_: object) -> pl.DataFrame:
         raise error
 
+    at(13, monkeypatch)
     monkeypatch.setattr(bundle, "load", lambda _: (None, {}, pl.DataFrame(), "id"))
     monkeypatch.setattr(live, "fetch_demand", down)
     r = CliRunner().invoke(cli.app, ["issue", "--record", str(tmp_path), *option])
-    assert r.exit_code == code
+    assert r.exit_code == 75
     assert str(error) in r.output
     assert not list(tmp_path.iterdir())
 

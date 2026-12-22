@@ -180,6 +180,12 @@ header.field {
   color: var(--field-soft);
   font-size: 1.08rem;
 }
+.hero .stale {
+  color: var(--field-ink);
+  font-weight: 600;
+  margin-top: 1rem;
+  max-width: 34rem;
+}
 .hero .lede {
   display: grid;
   gap: 0.7rem;
@@ -676,6 +682,10 @@ svg text.strong {
 }
 .goals td:first-child {
   min-width: 6.4rem;
+}
+.goals .missed {
+  display: block;
+  color: var(--soft);
 }
 .goals td:nth-child(2),
 .goals td:nth-child(4) {

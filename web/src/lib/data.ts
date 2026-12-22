@@ -52,10 +52,13 @@ export interface Goal {
 export interface Trial {
   start: string;
   end: string;
-  /** Days that have begun, and days with a score. */
-  due: number;
+  /** The first target: so many of the 100 days need a forecast from before they began. */
+  needed: number;
+  /** Those that have one. */
+  days: string[];
+  /** How many days have a score. */
   scored: number;
-  targets: Record<"on_time" | "cover90" | "mape" | "over" | "energy", Goal>;
+  targets: Record<"cover90" | "mape" | "over" | "energy", Goal>;
 }
 
 export interface Live {

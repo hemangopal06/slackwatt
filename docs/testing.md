@@ -1,11 +1,11 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 115 tests; no downloads needed
-cd web && npm test                             # 15 unit tests of the browser code
-npm run build && npm run e2e                   # 7 browser tests, each at desktop and phone size; needs `slackwatt export` first
+uv run pytest -n auto                          # 123 tests; no downloads needed
+cd web && npm test                             # 18 unit tests of the browser code
+npm run build && npm run e2e                   # 8 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
-uv run python scripts/mutate.py                # 57 deliberate bugs
+uv run python scripts/mutate.py                # 66 deliberate bugs
 uv run python scripts/benchmark.py             # needs the model bundle and the data
 ```
 
@@ -22,10 +22,11 @@ The first three run on every push, along with type checks, linting and a build o
 | [Operators](../tests/test_operators.py) | An opponent made weaker than it is: a forecast left an hour off, or an error that repeats every day held against it |
 | [Whole study](../tests/test_report.py) | A broken path from forecasts to published numbers. It runs on a made-up grid where the right ranking is known |
 | [Daily run](../tests/test_pipeline.py) | Train, package, forecast, record, score and export, end to end. Also late data, faulty data, a source that is down and an altered model file |
+| [Start times](../tests/test_schedule.py) | A start before the data are there or after the day has begun, in winter or summer time, or an alarm tied to the wrong start |
 | [Targets](../tests/test_trial.py) | A target changed after its results began to arrive, a late forecast that counts as on time, or a figure that differs from the one worked out by hand |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
 | [Documents](../tests/test_docs.py) | A finding in the README, the methods, the decisions or the model card that does not match the study, or a formula or chart that GitHub cannot draw |
-| [Browser](../web/e2e/site.spec.ts) | A page that does not work, an altered ledger that passes, accessibility faults (axe) or sideways scrolling |
+| [Browser](../web/e2e/site.spec.ts) | A page that does not work, an altered ledger that passes, a missed day that is not counted, accessibility faults (axe) or sideways scrolling |
 
 ## Does someone else get the same numbers?
 
@@ -53,7 +54,7 @@ The sessions also questioned the wording of findings, and the README and the web
 ## Would the tests notice?
 
 `scripts/mutate.py` plants one plausible bug at a time in a copy of the code, such as a lag shortened by a day or a margin cut
-in half, and checks that the named tests fail. All 57 are caught. Three were not at first, and each showed which test was
+in half, and checks that the named tests fail. All 66 are caught. Three were not at first, and each showed which test was
 missing or too weak. For example, nothing checked that the average of the two forecasts used both of them.
 
 One browser test had the same weakness. It compared the width of the page with that of the window, to catch sideways scrolling. On a phone the
@@ -73,6 +74,11 @@ Nobody watches the daily job, so its bad days were rehearsed on GitHub on 22 Dec
 
 The time limit used to sit on the whole job. GitHub cancels a job that goes over its limit, and the step that raises the alarm
 with it, so the limit is now on the step.
+
+The rehearsals missed one case, and it came up the same day. GitHub started neither of the two scheduled runs. A run that never starts
+cannot raise an alarm, and the website would have gone on saying that no day was missed, because it counted only when the job rebuilt
+it. The forecast for the 23rd was started by hand, nine hours before that day began. The job now has [five starts](operations.md#when-something-goes-wrong),
+and the website counts the days when it is opened.
 
 ## Speed
 

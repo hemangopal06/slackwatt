@@ -8,7 +8,6 @@ import os
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
-from zoneinfo import ZoneInfo
 
 import polars as pl
 import typer
@@ -121,11 +120,11 @@ def train(out: Path = BUNDLE) -> None:
 
 @app.command()
 def issue(
-    bundle: Path = BUNDLE, record: Path = RECORD, dry_run: bool = False, last_chance: bool = False
+    bundle: Path = BUNDLE, record: Path = RECORD, dry_run: bool = False, without_late: bool = False
 ) -> None:
-    """Forecast tomorrow and append it to the ledger.
+    """Forecast tomorrow and append it to the ledger, unless it is there already.
 
-    Waits for late regions unless --last-chance, which leaves them out. Regions whose recent data
+    Waits for late regions unless --without-late, which leaves them out. Regions whose recent data
     are faulty are always left out. A run that should be tried again later exits with code 75.
     """
     import httpx
@@ -136,21 +135,32 @@ def issue(
 
     # Days are counted on the Eastern clock, the first of the 22 to reach midnight, so a run at any
     # hour of the evening still forecasts a day that has not started anywhere.
-    today = datetime.now(ZoneInfo("America/New_York")).date()
-    day = today + timedelta(1)
+    now = live.eastern_now()
+    today, day = now.date(), now.date() + timedelta(1)
+    if not dry_run:
+        newest = max((p.stem for p in ledger.files(record)), default="")
+        if newest >= day.isoformat():
+            print(f"The forecast for {day} is already on record.")
+            return
+        if now.hour < live.DATA_HOUR:  # last night's run, started after midnight
+            print(f"Too early for {day}: its data arrive at about {live.DATA_HOUR} am Eastern.")
+            if newest >= today.isoformat():
+                return
+            print(f"There is no forecast for {today}, and it is too late to make one.")
+            raise typer.Exit(1)
     model, terms, history, ident = bundles.load(bundle)
     past = live.raw_from_ledger(list(ledger.entries(record)))
     seen = pl.concat([history, past.select(history.columns)]) if past.height else history
     try:
         demand = live.fetch_demand(raw_dir() / "eia930", today)
         weather = live.fetch_weather(today)
-        need = live.MIN_REGIONS if last_chance else len(REGIONS)
+        need = live.MIN_REGIONS if without_late else len(REGIONS)
         left_out = live.check_inputs(demand, weather, today, need)
         fc, left_out = live.keep_ready(live.forecast(model, demand, weather, seen, day), left_out)
     except (SourceError, httpx.HTTPError) as e:
         print(f"{type(e).__name__}: {e}")
-        raise typer.Exit(1 if last_chance else 75) from e
-    body = live.entry(fc, terms, day, datetime.now(UTC), ident, left_out)
+        raise typer.Exit(75) from e
+    body = live.entry(fc, terms, day, live.eastern_now().astimezone(UTC), ident, left_out)
     ledger.verify(record)
     if dry_run:
         print(json.dumps(body)[:400])

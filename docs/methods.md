@@ -33,7 +33,8 @@ March. Like the study it follows, this uses a record nobody knew at the time. It
 
 ## What the forecaster may know
 
-The forecast for local day $T$ is issued on day $T-1$ at about 17:20 UTC.
+The forecast for local day $T$ is issued on day $T-1$ at about 17:20 UTC. A backup run can issue it later that day, from the same
+inputs.
 
 | Input | Latest value used |
 | --- | --- |

@@ -141,7 +141,7 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
             "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "issues": issues,
             "scores": days.to_dicts(),
-            "trial": trial.progress(book, s, datetime.now(UTC).date()),
+            "trial": trial.progress(book, s),
             "ledger": [n.as_posix() for n in names],
         },
     )

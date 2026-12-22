@@ -97,7 +97,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 115 tests, no downloads needed
+uv run pytest -n auto                 # 123 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -116,9 +116,9 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 
 - **For leaks.** Every value after the information cut-off is corrupted, and no feature may change.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
-- **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests cover desktop, phone, accessibility
-  and a tampered ledger.
-- **By breaking it.** A script plants 57 plausible bugs, one at a time. Each one makes a test fail.
+- **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests cover desktop, phone, accessibility,
+  a tampered ledger and missed days.
+- **By breaking it.** A script plants 66 plausible bugs, one at a time. Each one makes a test fail.
 - **For honest numbers.** A test fails if the findings above do not match the output of the study.
 - **From outside.** [`recheck.py`](scripts/recheck.py) recomputes 81 headline figures from the published data, without using any of the
   project's code.

@@ -1,9 +1,10 @@
 """The daily run: fetch, forecast tomorrow, append to the ledger, score what has happened.
 
-Scheduled at 17:20 UTC. By then EIA has published demand through the end of yesterday (about
-15:45 UTC) and the 12Z weather run is in the archive. The first run of the day waits for regions
-whose inputs are late. The second leaves them out, up to four of the 22. With more missing than
-that nothing is issued: a gap in the record is honest, a forecast that pretends to be fresh is not.
+The first run of the day is at 17:20 UTC. By then EIA has published demand through the end of
+yesterday (about 15:45 UTC) and the 12Z weather run is in the archive. It waits for regions whose
+inputs are late. The backup runs leave them out, up to four of the 22. With more missing than that
+nothing is issued: a gap in the record is honest, a forecast that pretends to be fresh is not.
+However late a run starts, it uses the same hours of demand and the same weather run.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import time as clock
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -41,6 +43,8 @@ MAX_MISSING = 3  # hours of yesterday that may not have arrived; they add 0.06 p
 MAX_REJECTED = 0.1  # share of a region's readings that may be missing or rejected over a week
 WEEK = 168
 WEATHER_SECONDS = 600  # an archive that hangs must not use up the job's time
+EASTERN = ZoneInfo("America/New_York")  # the first of the 22 regions to reach midnight
+DATA_HOUR = 11  # Eastern; EIA's file with all of yesterday comes shortly before
 PUBLISHED = ("q05", "q50", "q95")
 
 
@@ -66,6 +70,10 @@ def load_terms(path: Path) -> dict[str, Terms]:
     return {k: Terms(**v) for k, v in raw.items()}
 
 
+def eastern_now() -> datetime:
+    return datetime.now(EASTERN)
+
+
 def fetch_demand(raw: Path, today: date) -> pl.DataFrame:
     """Cleaned demand covering the calibration window."""
     first = today - history_needed() - timedelta(days=40)
@@ -78,13 +86,16 @@ def fetch_weather(today: date, days: int = 11) -> pl.DataFrame:
     end = datetime.combine(today, time(12))
     parts = [pl.DataFrame(schema=mos.SCHEMA)]
     stop = clock.monotonic() + WEATHER_SECONDS
-    with httpx.Client(timeout=60, headers={"User-Agent": USER_AGENT}) as client:
+    urls = deque(mos.URLS)
+    wait = httpx.Timeout(60, connect=10)  # an address that is down should fail fast
+    with httpx.Client(timeout=wait, headers={"User-Agent": USER_AGENT}) as client:
         for s in STATIONS:
             if clock.monotonic() > stop:
                 log.warning("weather archive too slow: stopped before %s", s)
                 break
             try:
-                parts.append(mos.fetch(client, s, end - timedelta(days=days), end, attempts=3))
+                start = end - timedelta(days=days)
+                parts.append(mos.fetch(client, s, start, end, attempts=3, urls=urls))
             except SourceError as e:
                 log.warning("%s", e)
     return pl.concat(parts)
@@ -212,6 +223,8 @@ def entry(
     """The ledger body: forecasts and the instruction each region's flexible load receives."""
     if not fc["calibrated"].all():
         raise ValueError("too little history to calibrate: refusing to issue raw quantiles")
+    if issued >= datetime.combine(day, time(0), EASTERN):
+        raise ValueError(f"{day} has begun in the East: refusing to issue a forecast for it")
     regions: dict[str, Any] = {}
     for (code,), g in fc.sort("valid").group_by("ba", maintain_order=True):
         t = terms[str(code)]

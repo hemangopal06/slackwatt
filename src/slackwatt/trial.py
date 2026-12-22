@@ -41,35 +41,38 @@ def measure(hours: pl.DataFrame) -> dict[str, float]:
     return {k: total[k] for k in TARGETS if k in total}
 
 
-def progress(book: Sequence[ledger.Entry], scored: pl.DataFrame, today: date) -> dict[str, Any]:
-    """Where the 100 days stand. `now` and `ok` are None for as long as nothing has been scored."""
-    last = min(today, END)
-    due = max((last - START).days + 1, 0)
-    on_time = 0
+def progress(book: Sequence[ledger.Entry], scored: pl.DataFrame) -> dict[str, Any]:
+    """Where the 100 days stand. `now` and `ok` are None for as long as nothing has been scored.
+
+    `days` had their forecast on record before they began. The website sets them against the
+    calendar itself: this runs with the daily job, so it cannot know of a day the job never ran.
+    """
+    days = []
     for e in book:
         issued = datetime.strptime(e["issued_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
         begins = min(r["hours"][0] for r in e["regions"].values())
-        counts = START <= date.fromisoformat(e["target_day"]) <= last
-        on_time += counts and issued.timestamp() < begins
+        in_trial = START <= date.fromisoformat(e["target_day"]) <= END
+        if in_trial and issued.timestamp() < begins:
+            days.append(e["target_day"])
     hours = scored.with_columns(day=pl.col("target_day").str.to_date()).filter(
         pl.col("day").is_between(START, END)
     )
-    now: dict[str, float] = {"on_time": on_time} | (measure(hours) if hours.height else {})
-    # A day can be missed for as long as enough others are left. The rest are averages so far.
-    reach = now | {"on_time": on_time + (END - START).days + 1 - due}
+    now = measure(hours) if hours.height else {}
     return {
         "start": START.isoformat(),
         "end": END.isoformat(),
-        "due": due,
+        "needed": TARGETS["on_time"][0],
+        "days": days,
         "scored": hours["day"].n_unique(),
         "targets": {
             k: {
                 "low": low,
                 "high": high,
                 "now": now.get(k),
-                "ok": low <= reach[k] <= high if k in reach else None,
+                "ok": low <= now[k] <= high if k in now else None,
             }
             for k, (low, high) in TARGETS.items()
+            if k != "on_time"
         },
     }
 

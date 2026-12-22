@@ -3,6 +3,7 @@ import { getJson, type Live, type Trial, type Winter } from "../lib/data";
 import { cx, num, shortDate } from "../lib/format";
 import { type Entry, firstBroken } from "../lib/ledger";
 import { REPO } from "../lib/repo";
+import { standing } from "../lib/trial";
 import { Console } from "./Console";
 import { Scroll } from "./Scroll";
 
@@ -43,9 +44,17 @@ const GOALS = [
   ["energy", "Energy the loads gave up", 2],
 ] as const;
 
+const dayMonth = (day: string) => shortDate(day).split(",")[0];
+
+const missing = (days: string[]) =>
+  days.length > 7
+    ? `${days.length} days, the last on ${dayMonth(days[days.length - 1])}`
+    : days.map(dayMonth).join(", ");
+
 function Targets({ trial, winters }: { trial: Trial; winters: Winter[] }) {
-  const { on_time, over, energy } = trial.targets;
-  const missed = winters.filter((w) => w.over > over.high || w.energy > energy.high).length;
+  const { over, energy } = trial.targets;
+  const { begun, missed, allowed } = standing(trial, Date.now());
+  const failed = winters.filter((w) => w.over > over.high || w.energy > energy.high).length;
   const verdict = (ok: boolean | null, text: string) => (
     <span className={cx(ok === true && "good", ok === false && "bad")}>
       {text}
@@ -57,9 +66,9 @@ function Targets({ trial, winters }: { trial: Trial; winters: Winter[] }) {
       <h3>Targets for the first 100 days</h3>
       <p className="soft">
         Set on {shortDate(trial.start)}, before any day was scored, and fixed until {shortDate(trial.end)}.{" "}
-        {trial.due} of the 100 days {trial.due === 1 ? "has" : "have"} begun and {trial.scored || "none"}{" "}
+        {begun} of the 100 days {begun === 1 ? "has" : "have"} begun and {trial.scored || "none"}{" "}
         {trial.scored > 1 ? "have" : "has"} been scored. The last two targets are the terms the loads were
-        sized for. The backtest missed at least one of them in {missed} of the last {winters.length} winters,
+        sized for. The backtest missed at least one of them in {failed} of the last {winters.length} winters,
         so expect that here too.{" "}
         <a href={`${REPO}/blob/main/docs/decisions.md#targets-for-the-first-100-live-days`}>Why these five</a>
       </p>
@@ -75,9 +84,16 @@ function Targets({ trial, winters }: { trial: Trial; winters: Winter[] }) {
           </thead>
           <tbody>
             <tr>
-              <td>Forecasts on record before their day began</td>
-              <td>≥ {on_time.low} of 100</td>
-              <td>{verdict(on_time.ok, `${on_time.now} of ${trial.due}`)}</td>
+              <td>
+                Forecasts on record before their day began
+                {missed.length > 0 && (
+                  <span className="missed">
+                    Missed: {missing(missed)} ({allowed} allowed)
+                  </span>
+                )}
+              </td>
+              <td>≥ {trial.needed} of 100</td>
+              <td>{verdict(missed.length <= allowed, `${begun - missed.length} of ${begun}`)}</td>
               <td className="wide">–</td>
             </tr>
             {GOALS.map(([key, name, digits]) => {
@@ -197,7 +213,7 @@ export function TrackRecord({ live, winters }: { live: Live; winters: Winter[] }
                   </tr>
                   {s.slice(0, 10).map((d) => (
                     <tr key={d.day}>
-                      <td>{shortDate(d.day).split(",")[0]}</td>
+                      <td>{dayMonth(d.day)}</td>
                       <td className="wide">{d.regions}</td>
                       <td>{num(d.mape, 1)}%</td>
                       <td>{num(d.operator_unbiased_mape, 1)}%</td>

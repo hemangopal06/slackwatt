@@ -54,7 +54,7 @@ Everything runs on GitHub, with no servers and no secrets beyond the token Actio
 | Workflow | When | Does |
 | --- | --- | --- |
 | `ci.yml` | Every push and pull request | Lint, types, tests, website build, browser tests, container |
-| `daily.yml` | 17:20 UTC, and 18:50 as a last chance | Issues a forecast, scores past ones, deploys |
+| `daily.yml` | 17:20 UTC, with backup starts at 18:50, 21:20, 23:50 and 02:20 | Issues a forecast, scores past ones, deploys |
 | `site.yml` | Changes to `web/` or to how live days are scored, or by hand | Rebuilds and deploys the website |
 
 To release a new model: `slackwatt train`, `tar -czf bundle.tar.gz bundle`, attach it to a new release tagged
@@ -63,9 +63,24 @@ switch is visible in the record.
 
 ## When something goes wrong
 
-At 17:20 the job waits for late regions. If any input is late, or a source is down, it stops quietly and leaves it to the
-18:50 run, which goes ahead with at least 18 regions and leaves the late ones out. If that also fails, an issue titled "Daily
-forecast failed" is opened with a link to the run. A run started by hand waits too, unless you tick *last_chance*.
+The daily job has five starts, because GitHub can drop one and a source can be down for hours. Once tomorrow's forecast is on
+record and on the website, the other starts change nothing.
+
+| Start | If data are late | If there is still no forecast |
+| --- | --- | --- |
+| 17:20 UTC, or by hand | Waits for them | Stops quietly |
+| 18:50, 21:20 and 23:50 | Goes ahead with at least 18 regions and leaves the late ones out | Stops quietly |
+| 02:20, or by hand with *last_chance* ticked | The same | Opens an issue titled "Daily forecast failed", with a link to the run |
+
+Any other fault, such as a model file that does not match, opens that issue at once.
+
+The last start is at 9:20 pm Eastern in winter and 10:20 pm in summer. The day being forecast begins at midnight there, earlier than
+in the regions farther west, and nothing is written after that. A run that GitHub starts too late only checks that the day was
+not missed. Every start uses the same hours of demand and the same weather run, so a later one has no advantage.
+
+A job that never starts cannot open an issue. The website therefore counts the missed days itself, by the date on which it is opened.
+
+Weather requests go to one of the archive's two addresses. After a failure the job switches to the other.
 
 The forecast step is stopped after 20 minutes; a normal run takes three. The limit is on the step, not only on the job, because
 GitHub cancels a job that runs over, and a canceled job skips the step that opens the issue.
@@ -86,15 +101,18 @@ Three missing hours are tolerated because they cost little. In a trial on nine d
 | `StaleInputsError: late` | Demand or weather has not arrived for the regions named | Nothing. If it lasts days, check EIA's [grid monitor](https://www.eia.gov/electricity/gridmonitor/) or the [weather archive](https://mesonet.agron.iastate.edu/mos/) |
 | `StaleInputsError: too few regions` | More than four regions would be left out | The same |
 | `EIA has not started 2027_Jan_Jun yet` | It is early January or July, and the old file still holds all that is needed for a day or so | Nothing. If the new file stays missing, regions become `late` |
-| The `site` job fails | Usually EIA could not be reached a second time | Run `site.yml` by hand. Until then the website keeps its last version, and the forecast is safe in the record |
+| The `site` job fails | Usually EIA could not be reached a second time | The next start tries again if the website lacks the newest forecast. To hurry, or after the last one, run `site.yml` by hand. Until then the website keeps its last version, and the forecast is safe in the record |
+| `Too early for` a day | GitHub started last night's run after midnight | Nothing. If the next line is `There is no forecast for` a day, that day was missed |
+| `has begun in the East` | The run went on past midnight | Nothing. That day was missed |
 | `bundle.tar.gz: FAILED` | The release file is not the one `daily.yml` names | Do not bypass. Rebuild and re-release |
 | `will not write` a day | That day already has a forecast | Nothing. The ledger refuses second versions by design |
 | `does not follow the entry before it` | The ledger was edited | Restore the file from git history |
 
 GitHub switches off scheduled workflows in a public repository after 60 days without activity, and does not say whether the
 job's own commits count. If forecasts stop with no failed run, choose *Enable workflow* on the Actions page, or run
-`gh workflow enable daily.yml`. Scheduled runs can also start late or be dropped when GitHub is busy, which is one more reason
-for the second run.
+`gh workflow enable daily.yml`. GitHub also says that scheduled runs [can start late or be
+dropped](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). If a day has no
+forecast yet, start the job by hand with *last_chance* ticked, any time before midnight Eastern.
 
 A missed day stays missing. Never back-fill the ledger: its value is that every entry was made before the fact.
 

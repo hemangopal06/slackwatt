@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import type { Call, Live, RegionMeta } from "../lib/data";
 import { clock, localHour, longDate, num, pct, power } from "../lib/format";
+import { easternDate } from "../lib/trial";
 import { DayChart } from "./DayChart";
 
 const GROUPS = ["RTO/ISO", "Southeast", "West"];
@@ -101,11 +102,20 @@ export function Board({ live, regions }: { live: Live; regions: RegionMeta[] }) 
   const tight = shown.filter((r) => calls(issue.regions[r.code]) > 0).length;
   const total = shown.reduce((s, r) => s + issue.regions[r.code].load, 0);
   const [y, m, d] = issue.target_day.split("-");
+  const newest = live.issues[0].target_day;
+  const today = easternDate(Date.now());
 
   return (
     <>
       <div className="hero">
-        <Headline day={issue.target_day} regions={shown.length} tight={tight} />
+        <div>
+          <Headline day={issue.target_day} regions={shown.length} tight={tight} />
+          {newest < today && (
+            <p className="stale">
+              No forecast was made for {longDate(today)}. The latest is for {longDate(newest)}.
+            </p>
+          )}
+        </div>
         <div className="lede">
           <p>
             AI data centers are queuing for years to connect, yet the grid is only full in its few tightest

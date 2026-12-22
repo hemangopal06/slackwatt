@@ -78,28 +78,21 @@ def test_only_forecasts_from_before_the_day_count() -> None:
         entry(first - timedelta(1), "2026-12-20T17:20:00Z"),  # before the 100 days
         entry(first, "2026-12-22T04:59:59Z"),
         entry(second, "2026-12-23T05:00:00Z"),  # PJM's day has begun
-        entry(second + timedelta(1), "2026-12-23T17:20:00Z"),  # tomorrow's is not due yet
+        entry(trial.END, "2027-03-31T02:20:00Z"),
+        entry(trial.END + timedelta(1), "2027-03-31T17:20:00Z"),  # after them
     ]
-    p = trial.progress(book, hours(DAY, "PJM", [1], [50]).clear(), second)
-    assert (p["due"], p["scored"]) == (2, 0)
-    assert p["targets"]["on_time"] == {"low": 95, "high": 100, "now": 1, "ok": True}
+    p = trial.progress(book, hours(DAY, "PJM", [1], [50]).clear())
+    assert (p["days"], p["needed"], p["scored"]) == (["2026-12-22", "2027-03-31"], 95, 0)
     assert p["targets"]["mape"] == {"low": 0, "high": 3, "now": None, "ok": None}
-
-
-@pytest.mark.parametrize(("missed", "ok"), [(5, True), (6, False)])
-def test_five_days_may_be_missed(missed: int, ok: bool) -> None:
-    today = trial.START + timedelta(missed - 1)
-    p = trial.progress([], hours(DAY, "PJM", [1], [50]).clear(), today)
-    assert p["targets"]["on_time"]["now"] == 0
-    assert p["targets"]["on_time"]["ok"] is ok
+    assert "on_time" not in p["targets"]  # the website counts those days itself
 
 
 def test_days_after_the_last_one_change_nothing() -> None:
     scored = pl.concat(
         [hours(trial.END, "PJM", [2], [50]), hours(trial.END + timedelta(1), "PJM", [40], [0])]
     )
-    p = trial.progress([], scored, trial.END + timedelta(9))
-    assert (p["due"], p["scored"]) == (100, 1)
+    p = trial.progress([], scored)
+    assert p["scored"] == 1
     assert p["targets"]["mape"]["now"] == pytest.approx(2)
     assert p["targets"]["mape"]["ok"]
     assert p["targets"]["energy"]["now"] == 0

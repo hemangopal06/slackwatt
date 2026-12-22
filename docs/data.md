@@ -3,7 +3,7 @@
 | Source | What | License and access |
 | --- | --- | --- |
 | [EIA Form 930](https://www.eia.gov/electricity/gridmonitor/about) | Hourly demand and each operator's own day-ahead demand forecast, 2016 onwards | US government work, public domain, no key |
-| [Iowa Environmental Mesonet, MOS archive](https://mesonet.agron.iastate.edu/mos/) | National Weather Service GFS MOS station forecasts, as issued, 2018 onwards | Free; requests are made one at a time to be fair to a university service |
+| [Iowa Environmental Mesonet, MOS archive](https://mesonet.agron.iastate.edu/mos/) | National Weather Service GFS MOS station forecasts, as issued, 2018 onwards | Free; requests are made one at a time to be fair to a university service, and go to the owner's [second address](https://mesonet.agron.iastate.edu/onsite/news.phtml?id=1488) when the first fails |
 
 `slackwatt ingest` rebuilds everything from these two sources. It takes about an hour, nearly all of it the
 weather archive.

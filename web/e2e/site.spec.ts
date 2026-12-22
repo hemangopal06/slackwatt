@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   const problems: string[] = [];
@@ -49,17 +49,43 @@ test("the ledger verifies, and a tampered one does not", async ({ page }) => {
   await expect(page.getByText(/does not match the record/)).toBeVisible();
 });
 
-test("targets show what is met, missed or not known yet", async ({ page }) => {
+/** Opens the page at another time, with forecasts for December 22 and 23, 2026 only. */
+async function openAt(page: Page, time: string, targets: Record<string, object> = {}) {
+  await page.clock.setFixedTime(new Date(time));
   await page.route("**/data/live.json", async (route) => {
     const live = await (await route.fetch()).json();
-    const { cover90, mape, over } = live.trial.targets;
-    Object.assign(live.trial, { due: 12, scored: 10 });
-    Object.assign(cover90, { now: 91.24, ok: true });
-    Object.assign(over, { now: 0.3, ok: false });
-    Object.assign(mape, { now: null, ok: null });
+    live.issues[0].target_day = "2026-12-23";
+    Object.assign(live.trial, { days: ["2026-12-22", "2026-12-23"], scored: 10 });
+    for (const [name, goal] of Object.entries(targets)) Object.assign(live.trial.targets[name], goal);
     await route.fulfill({ json: live });
   });
   await page.reload();
+}
+
+test("a day without a forecast is counted, even if the daily job has stopped", async ({ page }) => {
+  const row = page.getByRole("row", { name: /on record before their day began/ });
+  const note = page.getByText(/No forecast was made for/);
+  await openAt(page, "2026-12-24T04:59:00Z"); // still the 23rd in the East
+  await expect(row).toContainText("2 of 2, on target");
+  await expect(note).toHaveCount(0);
+  await openAt(page, "2026-12-25T05:00:00Z");
+  await expect(row).toContainText("2 of 4, on target");
+  await expect(row).toContainText("Missed: Dec 24, Dec 25 (5 allowed)");
+  await expect(note).toContainText("Friday, December 25. The latest is for Wednesday, December 23.");
+  await openAt(page, "2026-12-28T12:00:00Z");
+  await expect(row).toContainText("2 of 7, on target");
+  await openAt(page, "2026-12-29T12:00:00Z");
+  await expect(row).toContainText("2 of 8, off target");
+  await openAt(page, "2027-01-02T12:00:00Z");
+  await expect(row).toContainText("Missed: 10 days, the last on Jan 2");
+});
+
+test("targets show what is met, missed or not known yet", async ({ page }) => {
+  await openAt(page, "2027-01-02T12:00:00Z", {
+    cover90: { now: 91.24, ok: true },
+    over: { now: 0.3, ok: false },
+    mape: { now: null, ok: null },
+  });
   const goals = page.getByRole("region", { name: "Targets for the first 100 days" });
   const soFar = (name: RegExp) => goals.getByRole("row", { name }).getByRole("cell").nth(2);
   await expect(soFar(/inside the 90% range/)).toHaveText("91.2%, on target");
@@ -78,6 +104,7 @@ test("SQL runs in the page and reports mistakes", async ({ page }) => {
 });
 
 test("no accessibility violations and no sideways scroll", async ({ page }) => {
+  await openAt(page, "2026-12-25T12:00:00Z"); // the page says the most when days are missing
   await page.getByRole("button", { name: /PJM/ }).click(); // the largest numbers, so the widest table
   for (const closed of await page.locator("summary").all()) await closed.click();
   await expect(page.locator("#try .verdict")).toBeVisible();
