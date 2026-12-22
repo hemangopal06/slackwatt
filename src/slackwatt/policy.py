@@ -1,0 +1,55 @@
+"""From forecasts to instructions: how much a flexible load may draw tomorrow.
+
+The rule is one line. Each hour the load may use the slack left under a pessimistic demand
+forecast, U = median + margin * (q95 - median). The margin is the only free parameter, and it is
+chosen on past forecasts to give the most headroom while keeping the exceedance standard. That is
+conformal risk control with "the limit was exceeded" as the loss.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import numpy.typing as npt
+
+from slackwatt.headroom import Headroom, headroom
+
+F64 = npt.NDArray[np.float64]
+
+RHO = 0.005  # curtailment budget: 0.5% of the load's annual energy
+V = 1e-3  # exceedance standard: about nine hours a year
+MARGINS: F64 = np.round(np.concatenate([np.arange(0, 3, 0.1), np.arange(3, 8.01, 0.25)]), 2)
+
+
+@dataclass(frozen=True, slots=True)
+class Trigger:
+    """A demand forecast for each hour and the scale its safety margin is measured in."""
+
+    centre: F64
+    scale: F64
+
+    def upper(self, margin: float) -> F64:
+        return self.centre + margin * self.scale
+
+    def take(self, mask: npt.NDArray[np.bool_]) -> Trigger:
+        return Trigger(self.centre[mask], self.scale[mask])
+
+
+def standard_with_correction(v: float, n: int) -> float:
+    """Conformal risk control: demand (n * risk + 1) / (n + 1) <= v rather than risk <= v."""
+    return max((v * (n + 1) - 1) / n, 0.0)
+
+
+def choose_margin(
+    trigger: Trigger, limit: F64, demand: F64, rho: float = RHO, v: float = V
+) -> tuple[float, Headroom]:
+    """The margin that would have allowed the most load over this history."""
+    slack = limit - demand
+    strict = standard_with_correction(v, len(demand))
+    best_margin, best = float(MARGINS[-1]), Headroom(0.0, 0.0, 0.0, 0.0)
+    for m in MARGINS:
+        h = headroom(slack, rho, limit - trigger.upper(float(m)), strict, tol=1.0)
+        if h.load > best.load:
+            best_margin, best = float(m), h
+    return best_margin, best

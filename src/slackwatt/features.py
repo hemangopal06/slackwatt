@@ -14,6 +14,7 @@ corrupting all later data and checking that no feature moves.
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 
 import polars as pl
@@ -185,30 +186,109 @@ def _weather_features(hours: pl.DataFrame, paths: pl.DataFrame) -> pl.DataFrame:
     return out
 
 
-def build(
-    demand: pl.DataFrame, paths: pl.DataFrame, start: date, end: date, *, target: bool = True
-) -> pl.DataFrame:
-    """Features for all regions and hours of the local days [start, end].
+def _local_day(df: pl.DataFrame) -> pl.DataFrame:
+    """Add `day`, the local calendar date of each region's UTC hour."""
+    parts = []
+    for r in REGIONS.values():
+        local = pl.col("valid").dt.replace_time_zone("UTC").dt.convert_time_zone(r.tz)
+        parts.append(df.filter(pl.col("ba") == r.code).with_columns(local.dt.date().alias("day")))
+    return pl.concat(parts)
 
-    Demand-like columns are divided by `level`, the region's mean demand over the 28 days before
-    the cutoff, so one model can learn from regions 50 times apart in size and follow growth.
-    """
-    hours = _weather_features(region_hours(start, end), paths)
-    d = demand.select("ba", "valid", "demand", "operator_forecast")
-    op = pl.col("operator_forecast")
-    d = d.with_columns(
-        # A forecast a third away from the same hour's usual demand is a reporting error.
-        pl.when(op.is_between(0.4 * pl.col("demand").rolling_median(168).over("ba"),
-                              2.5 * pl.col("demand").rolling_median(168).over("ba")))
-        .then(op).alias("operator_forecast")
-    ) if False else d  # noqa: SIM108, E501
-    for lag in LAGS:
-        usable = pl.col("valid") - pl.duration(hours=lag) < pl.col("cutoff")
-        past = d.select(
-            "ba", (pl.col("valid") + pl.duration(hours=lag)).alias("valid"),
-            pl.col("demand").alias(f"y_{lag}"),
-        )  # fmt: skip
-        hours = hours.join(past, on=["ba", "valid"], how="left").with_columns(
-            pl.when(usable).then(pl.col(f"y_{lag}")).alias(f"y_{lag}")
+
+def _daily(demand: pl.DataFrame) -> pl.DataFrame:
+    """Per region and target day: level and shape of demand as of two days earlier."""
+    daily = (
+        _local_day(demand.select("ba", "valid", "demand"))
+        .group_by("ba", "day")
+        .agg(
+            pl.col("demand").mean().alias("mean"),
+            pl.col("demand").max().alias("max"),
+            pl.col("demand").min().alias("min"),
         )
-    return hours
+        .sort("ba", "day")
+    )
+    return daily.with_columns(
+        pl.col("mean").rolling_mean_by("day", "28d", min_samples=7).over("ba").alias("level"),
+        (pl.col("day") + pl.duration(days=2)).alias("day"),
+    )
+
+
+def _calendar(days: list[date]) -> pl.DataFrame:
+    one = timedelta(1)
+    return pl.DataFrame(
+        {
+            "day": days,
+            "holiday": [holiday_id(d) for d in days],
+            "holiday_prev": [holiday_id(d - one) for d in days],
+            "holiday_next": [holiday_id(d + one) for d in days],
+        },
+        schema_overrides=dict.fromkeys(("holiday", "holiday_prev", "holiday_next"), pl.Int32),
+    )
+
+
+def _lag(df: pl.DataFrame, column: str, hours: int, name: str) -> pl.DataFrame:
+    """`column` as it was `hours` earlier, keyed by the later hour."""
+    return df.select(
+        "ba",
+        (pl.col("valid") + pl.duration(hours=hours)).alias("valid"),
+        pl.col(column).alias(name),
+    )
+
+
+def build(demand: pl.DataFrame, paths: pl.DataFrame, start: date, end: date) -> pl.DataFrame:
+    """Features for every region and hour of the local days [start, end].
+
+    `demand` needs (ba, valid, demand, operator_forecast) on a complete hourly grid. Demand-like
+    features are divided by `level`, the region's mean demand over the 28 days before the cutoff,
+    so one model can learn from regions 50 times apart in size and follow growth.
+
+    `demand` and `operator_forecast` for the target hour are attached for scoring. They are not
+    in FEATURES and are null when the day has not happened yet.
+    """
+    x = _weather_features(region_hours(start, end), paths)
+    x = x.join(_daily(demand), on=["ba", "day"], how="left").join(
+        _calendar(x["day"].unique().sort().to_list()), on="day", how="left"
+    )
+    level = pl.col("level")
+
+    cols = {f"y_{h}": h for h in LAGS}
+    for name, h in cols.items():
+        # The guard matters on the 25-hour day in autumn, when a 48 h lag crosses the cutoff.
+        known = pl.col("valid") - pl.duration(hours=h) < pl.col("cutoff")
+        x = x.join(_lag(demand, "demand", h, name), on=["ba", "valid"], how="left").with_columns(
+            pl.when(known).then(pl.col(name) / level).alias(name)
+        )
+    x = x.with_columns(
+        pl.mean_horizontal([f"y_{h}" for h in range(48, 193, 24)]).alias("y_week"),
+        pl.mean_horizontal([f"y_{h}" for h in range(168, 673, 168)]).alias("y_weekday"),
+        *((pl.col(c) / level).alias(f"y_day_{c}") for c in ("mean", "max", "min")),
+    )
+
+    for name, h, offset in (("op_24", 24, 24), ("op_48", 48, 0)):
+        known = pl.col("valid") - pl.duration(hours=h) < pl.col("cutoff") + pl.duration(
+            hours=offset
+        )
+        x = x.join(
+            _lag(demand, "operator_forecast", h, name), on=["ba", "valid"], how="left"
+        ).with_columns(
+            # Some operators file placeholder values; drop any far from recent demand.
+            pl.when(known & (pl.col(name) / level / pl.col("y_week")).is_between(0.5, 2.0))
+            .then(pl.col(name) / level)
+            .alias(name)
+        )
+
+    angle = 2 * math.pi * pl.col("day").dt.ordinal_day() / 365.25
+    x = x.with_columns(
+        (pl.col("op_48") - pl.col("y_48")).alias("op_err_48"),
+        pl.col("day").dt.weekday().cast(pl.Int32).alias("dow"),
+        angle.sin().alias("doy_sin"),
+        angle.cos().alias("doy_cos"),
+    )
+    x = x.join(
+        demand.select("ba", "valid", "demand", "operator_forecast"), on=["ba", "valid"], how="left"
+    )
+    keys = ["ba", "day", "valid", "cutoff", "level", "demand", "operator_forecast"]
+    ints = {"ba_id", "hour", "dow", "holiday", "holiday_prev", "holiday_next"}
+    return x.select(
+        *keys, *(pl.col(c) if c in ints else pl.col(c).cast(pl.Float32) for c in FEATURES)
+    ).sort("ba", "valid")

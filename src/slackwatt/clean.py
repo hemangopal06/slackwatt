@@ -45,19 +45,16 @@ def clean_demand(df: pl.DataFrame, value: str = "demand_raw", out: str = "demand
     rel = pl.col("_rel")
     prev = rel.forward_fill().shift(1).over("ba")
     base = rel.rolling_median(25, center=True, min_samples=9).over("ba")
-    d = (
-        d.with_columns(
-            ((rel / prev - 1).abs() > JUMP).fill_null(False).cum_sum().over("ba").alias("_seg"),
-            (rel / base - 1).alias("_off"),
+    d = d.with_columns(
+        ((rel / prev - 1).abs() > JUMP).fill_null(False).cum_sum().over("ba").alias("_seg"),
+        (rel / base - 1).alias("_off"),
+    ).with_columns(
+        (
+            (pl.len().over("ba", "_seg") <= BURST_HOURS)
+            & (pl.col("_off").median().over("ba", "_seg").abs() > JUMP)
         )
-        .with_columns(
-            (
-                (pl.len().over("ba", "_seg") <= BURST_HOURS)
-                & (pl.col("_off").median().over("ba", "_seg").abs() > JUMP)
-            )
-            .fill_null(False)
-            .alias("_burst")
-        )
+        .fill_null(False)
+        .alias("_burst")
     )
     d = d.with_columns(
         pl.when(pl.col(value).is_null())

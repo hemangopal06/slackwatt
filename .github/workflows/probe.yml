@@ -1,0 +1,13 @@
+name: probe
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Can the runner reach the data sources?
+        run: |
+          curl -sS -o /tmp/e.csv --max-time 120 -w "eia %{http_code} %{time_total}s %{size_download}B\n" https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_2026_Jul_Dec.csv || true
+          tail -c 200 /tmp/e.csv
+          curl -sS -o /tmp/m.csv --max-time 60 -w "\nmos %{http_code} %{time_total}s %{size_download}B\n" "https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KMSP&model=GFS&sts=2026-12-21T12:00Z&ets=2026-12-21T12:00Z&format=csv" || true
+          head -3 /tmp/m.csv
