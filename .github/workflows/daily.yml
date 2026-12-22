@@ -1,11 +1,11 @@
 name: Daily forecast
 on:
-  schedule: # GitHub can skip a run or start it late, and a source can be down for hours
-    - cron: "20 17 * * *" # after EIA's morning file and the 12Z weather run; waits for late regions
-    - cron: "50 18 * * *" # from here on, late regions are left out
+  schedule: # a backup for timer.yml, which starts this job by itself; GitHub delays or drops many of these
+    - cron: "20 17 * * *" # after EIA's morning file and the 12Z weather run
+    - cron: "50 18 * * *"
     - cron: "20 21 * * *"
     - cron: "50 23 * * *"
-    - cron: "20 2 * * *" # the last before midnight Eastern; says so if there is still no forecast
+    - cron: "20 2 * * *" # the last before midnight Eastern
   workflow_dispatch:
     inputs:
       last_chance: { type: boolean, description: Go ahead without the regions whose data are late }
@@ -39,13 +39,15 @@ jobs:
       - name: Issue tomorrow's forecast
         timeout-minutes: 20
         run: |
-          code=0; uv run --no-sync slackwatt issue $OPTION || code=$?
+          # The clock decides, because a run can start hours after the time it was meant for.
+          utc=$(date -u +%H%M); option=--without-late
+          if [ $utc -ge 0130 ] && [ $utc -lt 0500 ]; then LAST=true; fi # no other run is sure to come
+          if [ $utc -ge 0500 ] && [ $utc -lt 1850 ] && [ "$LAST" != true ]; then option=; fi # wait for late regions
+          code=0; uv run --no-sync slackwatt issue $option || code=$?
           if [ $code = 75 ] && [ "$LAST" != true ]; then
             echo "::notice::Nothing was issued: data are late, or a source is down. A later run tries again."
           else exit $code; fi
-        env:
-          OPTION: "${{ (github.event.schedule && github.event.schedule != '20 17 * * *' || inputs.last_chance) && '--without-late' || '' }}"
-          LAST: "${{ github.event.schedule == '20 2 * * *' || inputs.last_chance }}"
+        env: { LAST: "${{ inputs.last_chance }}" }
       - name: Publish it to the record
         working-directory: record
         run: |
@@ -63,7 +65,7 @@ jobs:
         run: |
           newest=$(ls 2*/*.json | tail -1)
           site="https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}"
-          curl -sf -o /dev/null "$site/data/ledger/$newest" || echo "behind=true" >> "$GITHUB_OUTPUT"
+          curl -sfL -o /dev/null "$site/data/ledger/$newest" || echo "behind=true" >> "$GITHUB_OUTPUT"
       - name: Say so if anything above failed
         if: failure()
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -78,3 +80,21 @@ jobs:
     if: always() && (needs.forecast.outputs.behind || github.event.schedule == '20 17 * * *' || github.event_name == 'workflow_dispatch')
     uses: ./.github/workflows/site.yml
     permissions: { contents: read, pages: write, id-token: write }
+  timer:
+    needs: forecast
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: write }
+    steps:
+      - name: Start the timer again if it has stopped
+        run: |
+          # One of its runs is always waiting, for two hours. A run that is six hours old is stuck.
+          unfinished() {
+            gh run list --workflow timer.yml --json databaseId,status,createdAt --jq \
+              ".[] | select(.status != \"completed\" and now - (.createdAt | fromdate) $1 21600) | .databaseId"
+          }
+          if [ -n "$(unfinished '<')" ]; then echo "The timer is running."; exit 0; fi
+          for run in $(unfinished '>='); do gh run cancel "$run" || true; done
+          gh workflow run timer.yml --ref main || echo "::warning::The timer could not be started. See docs/operations.md."
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }

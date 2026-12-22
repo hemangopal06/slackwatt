@@ -1,6 +1,6 @@
 # Architecture
 
-Two paths share the same code: a **study**, run by hand when something changes, and a **daily run**, scheduled.
+Two paths share the same code: a **study**, run by hand when something changes, and a **daily run** on GitHub.
 
 ```mermaid
 flowchart LR
@@ -30,22 +30,25 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-  participant G as GitHub Actions
+  participant T as Timer
+  participant G as Daily job
   participant S as EIA and IEM
   participant R as Release (model bundle)
   participant L as record branch
   participant P as GitHub Pages
-  Note over G: 17:20 UTC, then four backup starts
+  Note over T: every two hours from 17:20 UTC
+  T->>P: is tomorrow's forecast there?
+  T->>G: if not, start
   G->>R: download the bundle, check every hash
   G->>S: demand since last year, 12Z weather run
-  alt first start and a region's inputs are late
-    G-->>G: stop and leave it to a backup start
+  alt before 18:50 UTC and a region's inputs are late
+    G-->>G: stop and leave it to the next start
   else
     G->>G: leave out late and faulty regions
     G->>G: features, forecast, calibrate, instruct
     G->>L: append one JSON file, linked to the last by hash
   end
-  Note over G: no forecast by the last start opens an issue
+  Note over G: from 01:30 UTC on, no forecast opens an issue
   G->>S: demand published since
   G->>P: score past days, rebuild and deploy the site
 ```

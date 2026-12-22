@@ -88,18 +88,35 @@ MUTATIONS = [
     ("api.py", "round(site * d / pool, 3)", "round(min(site, d), 3)", "api"),
     ("export.py", "if e is book[-1]:", "if True:", "pipeline"),
     ("export.py", '[q[i] for q in r["raw"]]', '[q[0] for q in r["raw"]]', "pipeline"),
+    ("daily.yml", "$utc -lt 1850", "$utc -lt 2350", "schedule"),
+    ("daily.yml", "$utc -ge 0130", "$utc -ge 0330", "schedule"),
+    ("daily.yml", '[ $code = 75 ] && [ "$LAST" != true ]', "[ $code = 75 ]", "schedule"),
+    ("daily.yml", """[ -n "$(unfinished '<')" ]""", """[ -z "$(unfinished '<')" ]""", "schedule"),
+    ("timer.yml", "$utc -lt 1720", "$utc -lt 1820", "schedule"),
+    ("timer.yml", "$utc -ge 0400", "$utc -ge 0200", "schedule"),
+    ("timer.yml", "TZ=EST5EDT", "TZ=UTC0", "schedule"),
+    ("timer.yml", "now + 86400", "now", "schedule"),
+    ("timer.yml", "curl -sfL", "curl -sf", "schedule"),
+    ("timer.yml", '"$wait" -lt 60', '"$wait" -lt 0', "schedule"),
+    ("timer.yml", "environment: { name: timer, deployment: false }", "environment: github-pages", "schedule"),
+    ("timer.yml", "if: ${{ !cancelled() }}", "if: success()", "schedule"),
 ]  # fmt: skip
+
+
+def place(root: Path, file: str) -> Path:
+    return root / (".github/workflows" if file.endswith(".yml") else "src/slackwatt") / file
 
 
 def survives(m: tuple[str, str, str, str]) -> bool:
     file, old, new, tests = m
     with tempfile.TemporaryDirectory() as tmp:
-        for part in ("src", "tests"):
+        for part in ("src", "tests", ".github"):
             shutil.copytree(ROOT / part, Path(tmp, part))
-        # The parity tests also read the browser's fixture.
-        Path(tmp, "web/src/test").mkdir(parents=True)
-        shutil.copy(ROOT / "web/src/test/parity.json", Path(tmp, "web/src/test"))
-        path = Path(tmp, "src/slackwatt", file)
+        # The tests also read the browser's fixture and the manual.
+        for part in ("web/src/test/parity.json", "docs/operations.md"):
+            Path(tmp, part).parent.mkdir(parents=True)
+            shutil.copy(ROOT / part, Path(tmp, part))
+        path = place(Path(tmp), file)
         path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
         cmd = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"]
         cmd += [f"tests/test_{t}.py" for t in tests.split()]
@@ -113,7 +130,7 @@ def survives(m: tuple[str, str, str, str]) -> bool:
 def main(files: list[str]) -> int:
     chosen = [m for m in MUTATIONS if not files or m[0] in files]
     for file, old, *_ in chosen:
-        found = (ROOT / "src/slackwatt" / file).read_text(encoding="utf-8").count(old)
+        found = place(ROOT, file).read_text(encoding="utf-8").count(old)
         if found != 1:
             raise SystemExit(f"{file}: expected exactly one {old!r}, found {found}")
     with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:

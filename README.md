@@ -85,7 +85,7 @@ flowchart LR
    last 365 days.
 3. **A margin that is priced.** The load may use what is left under a cautious demand estimate. How cautious is chosen
    on past years, to allow the most load for the risk accepted.
-4. **A public record.** A scheduled job commits each forecast to the
+4. **A public record.** A daily job commits each forecast to the
    [`record`](https://github.com/hemangopal06/slackwatt/tree/record) branch before the day begins. Each entry holds the hash of the one before, and the
    site re-checks that chain in your browser. The branch refuses force pushes.
 
@@ -97,7 +97,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 124 tests, no downloads needed
+uv run pytest -n auto                 # 135 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -118,7 +118,7 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
 - **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests run in the engines of Chrome, Firefox and
   Safari. They cover phones, accessibility, reduced motion, a tampered ledger and missed days.
-- **By breaking it.** Two scripts plant 105 plausible bugs, one at a time: 68 in the Python code, 37 in the website. Each one makes a test fail.
+- **By breaking it.** Two scripts plant 117 plausible bugs, one at a time: 68 in the Python code, 12 in the daily job's workflows, 37 in the website. Each one makes a test fail.
 - **For honest numbers.** A test fails if the findings above do not match the output of the study.
 - **From outside.** [`recheck.py`](scripts/recheck.py) recomputes 81 headline figures from the published data, without using any of the
   project's code.

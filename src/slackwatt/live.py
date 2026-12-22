@@ -1,9 +1,10 @@
 """The daily run: fetch, forecast tomorrow, append to the ledger, score what has happened.
 
-The first run of the day is at 17:20 UTC. By then EIA has published demand through the end of
-yesterday (about 15:45 UTC) and the 12Z weather run is in the archive. It waits for regions whose
-inputs are late. The backup runs leave them out, up to four of the 22. With more missing than that
-nothing is issued: a gap in the record is honest, a forecast that pretends to be fresh is not.
+The first run of the day comes after 17:20 UTC. By then EIA has published demand through the end of
+yesterday (about 15:45 UTC) and the 12Z weather run is in the archive. Until 18:50 a run waits for
+regions whose inputs are late. After that it leaves them out, up to four of the 22. If more are
+missing, nothing is issued: a gap in the record is honest, a forecast that pretends to be fresh is
+not.
 However late a run starts, it uses the same hours of demand and the same weather run.
 """
 

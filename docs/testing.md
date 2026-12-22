@@ -1,11 +1,11 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 124 tests; no downloads needed
+uv run pytest -n auto                          # 135 tests; no downloads needed
 cd web && npm test                             # 25 unit tests of the browser code
 npm run build && npm run e2e                   # 14 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
-uv run python scripts/mutate.py                # 68 deliberate bugs in the Python code
+uv run python scripts/mutate.py                # 80 deliberate bugs in the Python code and the daily job
 uv run python scripts/mutate_web.py            # 37 in the website; needs what the browser tests need
 uv run python scripts/benchmark.py             # needs the model bundle and the data
 ```
@@ -26,7 +26,7 @@ engine of Firefox, at desktop size, and in Safari's, as an iPhone.
 | [Operators](../tests/test_operators.py) | An opponent made weaker than it is: a forecast left an hour off, or an error that repeats every day held against it |
 | [Whole study](../tests/test_report.py) | A broken path from forecasts to published numbers. It runs on a made-up grid where the right ranking is known |
 | [Daily run](../tests/test_pipeline.py) | Train, package, forecast, record, score and export, end to end. Also late data, faulty data, a source that is down and an altered model file |
-| [Start times](../tests/test_schedule.py) | A start before the data are there or after the day has begun, in winter or summer time, or an alarm tied to the wrong start |
+| [Timer and daily job](../tests/test_schedule.py) | A start before the data are there or after the day has begun, a day that goes missing without an alarm, or a timer that stops or never pauses. The shell text of the workflows is run as it is, with a fixed clock |
 | [Targets](../tests/test_trial.py) | A target changed after its results began to arrive, a late forecast that counts as on time, or a figure that differs from the one worked out by hand |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
 | [Documents](../tests/test_docs.py) | A finding in the README, the methods, the decisions or the model card that does not match the study, or a formula or chart that GitHub cannot draw |
@@ -58,7 +58,7 @@ The sessions also questioned the wording of findings, and the README and the web
 ## Would the tests notice?
 
 `scripts/mutate.py` plants one plausible bug at a time in a copy of the code, such as a lag shortened by a day or a margin cut
-in half, and checks that the named tests fail. All 68 are caught. Three were not at first, and each showed which test was
+in half, and checks that the named tests fail. Of the 80, 12 are in the workflows of the daily job. All are caught. Three were not at first, and each showed which test was
 missing or too weak. For example, nothing checked that the average of the two forecasts used both of them.
 
 One browser test had the same weakness. It compared the width of the page with that of the window, to catch sideways scrolling. On a phone the

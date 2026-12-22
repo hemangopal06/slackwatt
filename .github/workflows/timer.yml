@@ -1,0 +1,41 @@
+name: Timer
+# GitHub starts scheduled runs hours late or drops them, so this job keeps its own time. Each run waits two hours,
+# starts the daily job if the website lacks tomorrow's forecast, and then starts the next wait. The length of the
+# wait is a setting of the environment "timer". No machine runs while a job waits.
+on: workflow_dispatch
+concurrency: { group: timer, cancel-in-progress: false } # one at a time; the next one stands in line
+permissions: {}
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    environment: { name: timer, deployment: false }
+    permissions: { actions: write }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - name: Start the daily job if the website lacks tomorrow's forecast
+        run: |
+          now=$(date +%s); utc=$(date -u -d "@$now" +%H%M)
+          day=$(TZ=EST5EDT date -d "@$((now + 86400))" +%Y/%F) # days are counted on the Eastern clock
+          if [ $utc -ge 0400 ] && [ $utc -lt 1720 ]; then
+            echo "The next forecast can be made from 17:20 UTC on."
+          elif curl -sfL -m 60 -o /dev/null "https://${GH_REPO%/*}.github.io/${GH_REPO#*/}/data/ledger/$day.json"; then
+            echo "The forecast for ${day#*/} is on the website."
+          else
+            echo "The website lacks the forecast for ${day#*/}."
+            gh workflow run daily.yml --ref main
+          fi
+      - name: Start the next wait
+        if: ${{ !cancelled() }}
+        run: |
+          for try in $(seq 36); do # for three hours, in case GitHub has an outage
+            if wait=$(gh api "repos/$GH_REPO/environments/timer" --jq '[.protection_rules[].wait_timer // 0] | max'); then
+              if [ "$wait" -lt 60 ]; then # the runs would start each other without end
+                echo '::error::The environment "timer" needs a wait timer of 60 minutes or more. See docs/operations.md.'
+                exit 1
+              fi
+              if gh workflow run timer.yml --ref main; then exit 0; fi
+            fi
+            sleep 300
+          done
+          exit 1

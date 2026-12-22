@@ -54,29 +54,57 @@ Everything runs on GitHub, with no servers and no secrets beyond the token Actio
 | Workflow | When | Does |
 | --- | --- | --- |
 | `ci.yml` | Every push and pull request | Lint, types, tests, website build, browser tests in three engines, container |
-| `daily.yml` | 17:20 UTC, with backup starts at 18:50, 21:20, 23:50 and 02:20 | Issues a forecast, scores past ones, deploys |
+| `timer.yml` | Every two hours; each run starts the next | Starts `daily.yml` if tomorrow's forecast is due and not on the website |
+| `daily.yml` | When the timer starts it, and five times a day on GitHub's schedule as a backup | Issues a forecast, scores past ones, deploys |
 | `site.yml` | Changes to `web/` or to how live days are scored, or by hand | Rebuilds and deploys the website |
 
 To release a new model: `slackwatt train`, `tar -czf bundle.tar.gz bundle`, attach it to a new release tagged
 `model-YYYY-MM`, then change `BUNDLE_TAG` and `BUNDLE_SHA256` in `daily.yml`. Every ledger entry records the bundle's id, so the
 switch is visible in the record.
 
+## The timer
+
+GitHub starts scheduled workflows hours late, or drops them. On 22 December 2026 the 17:20 start of the daily job came at 21:57, and
+[others report the same](https://github.com/orgs/community/discussions/207346) since August. So the daily job has a timer of its own.
+Each run of `timer.yml` waits two hours, starts the daily job if tomorrow's forecast is due and not on the website, and then starts
+the next run. No machine runs during the wait.
+
+The length of the wait is a setting on GitHub, not a line in the file. A copy of this repository needs it once:
+
+```sh
+gh api -X PUT repos/{owner}/{repo}/environments/timer -F wait_timer=120
+gh workflow run timer.yml
+```
+
+Without it the runs would start each other without end. The timer therefore stops with an error if the wait is shorter than an hour.
+
+| To | Do |
+| --- | --- |
+| See it | Open *Timer* on the Actions page. One run is always waiting |
+| Stop it | `gh workflow disable timer.yml`, then cancel the run that is waiting |
+| Start it again | `gh workflow enable timer.yml`, then `gh workflow run timer.yml` |
+
+If the timer stops by itself, for example because GitHub was down for more than three hours, the next daily run starts it again. That is
+one use of the five scheduled starts, at 17:20, 18:50, 21:20, 23:50 and 02:20 UTC. The other is to make the forecast if the timer has not.
+
 ## When something goes wrong
 
-The daily job has five starts, because GitHub can drop one and a source can be down for hours. Once tomorrow's forecast is on
-record and on the website, the other starts change nothing.
+Once tomorrow's forecast is on record and on the website, another start changes nothing. Until then the timer tries again every two
+hours. What a run does depends on the time at which it begins, not on the time it was planned for:
 
-| Start | If data are late | If there is still no forecast |
+| From (UTC) | If data are late | If there is still no forecast |
 | --- | --- | --- |
-| 17:20 UTC, or by hand | Waits for them | Stops quietly |
-| 18:50, 21:20 and 23:50 | Goes ahead with at least 18 regions and leaves the late ones out | Stops quietly |
-| 02:20, or by hand with *last_chance* ticked | The same | Opens an issue titled "Daily forecast failed", with a link to the run |
+| 17:20 | Waits for them | Stops quietly. A later run tries again |
+| 18:50 | Goes ahead with at least 18 regions and leaves the late ones out | The same |
+| 01:30 | The same | Opens an issue titled "Daily forecast failed", with a link to the run |
 
-Any other fault, such as a model file that does not match, opens that issue at once.
+A run started by hand with *last_chance* ticked follows the last row at any hour. Any other fault, such as a model file that does not
+match, opens that issue at once.
 
-The last start is at 9:20 pm Eastern in winter and 10:20 pm in summer. The day being forecast begins at midnight there, earlier than
-in the regions farther west, and nothing is written after that. A run that GitHub starts too late only checks that the day was
-not missed. Every start uses the same hours of demand and the same weather run, so a later one has no advantage.
+The timer starts nothing between 04:00 and 17:20 UTC. The day being forecast begins at midnight in the East, which is 05:00 UTC in
+winter and 04:00 in summer. That is earlier than in the regions farther west, and nothing is written after it. A run that begins too late
+only checks that the day was not missed. Every run uses the same hours of demand and the same weather forecast, so a later one has no
+advantage.
 
 A job that never starts cannot open an issue. The website therefore counts the missed days itself, by the date on which it is opened.
 
@@ -102,6 +130,7 @@ Three missing hours are tolerated because they cost little. In a trial on nine d
 | `StaleInputsError: too few regions` | More than four regions would be left out | The same |
 | `EIA has not started 2027_Jan_Jun yet` | It is early January or July, and the old file still holds all that is needed for a day or so | Nothing. If the new file stays missing, regions become `late` |
 | The `site` job fails | Usually EIA could not be reached a second time | The next start tries again if the website lacks the newest forecast. To hurry, or after the last one, run `site.yml` by hand. Until then the website keeps its last version, and the forecast is safe in the record |
+| `needs a wait timer of 60 minutes or more` | The setting behind [the timer](#the-timer) is missing | Set it, then start the timer |
 | `Too early for` a day | GitHub started last night's run after midnight | Nothing. If the next line is `There is no forecast for` a day, that day was missed |
 | `has begun in the East` | The run went on past midnight | Nothing. That day was missed |
 | `bundle.tar.gz: FAILED` | The release file is not the one `daily.yml` names | Do not bypass. Rebuild and re-release |
@@ -109,10 +138,9 @@ Three missing hours are tolerated because they cost little. In a trial on nine d
 | `does not follow the entry before it` | The ledger was edited | Restore the file from git history |
 
 GitHub switches off scheduled workflows in a public repository after 60 days without activity, and does not say whether the
-job's own commits count. If forecasts stop with no failed run, choose *Enable workflow* on the Actions page, or run
-`gh workflow enable daily.yml`. GitHub also says that scheduled runs [can start late or be
-dropped](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). If a day has no
-forecast yet, start the job by hand with *last_chance* ticked, any time before midnight Eastern.
+job's own commits count. The timer cannot start a workflow that is switched off. If forecasts stop with no failed run, choose *Enable
+workflow* on the Actions page, or run `gh workflow enable daily.yml`. If a day has no forecast yet, start the job by hand with
+*last_chance* ticked, any time before midnight Eastern.
 
 A missed day stays missing. Never back-fill the ledger: its value is that every entry was made before the fact.
 
@@ -123,7 +151,7 @@ A missed day stays missing. Never back-fill the ledger: its value is that every 
 - Neural weights load with `weights_only=True`, so a tampered file cannot run code. The bundle must match the
   SHA-256 written in `daily.yml`.
 - Workflows ask for the least permission each job needs. The forecast job can push and open issues; the site job can
-  deploy Pages; the rest only read. Third-party actions are pinned to commits.
+  deploy Pages; the timer can start and cancel runs, and uses no code but its own and GitHub's; the rest only read. Third-party actions are pinned to commits.
 - The `record` branch refuses force pushes and deletion. The hash chain shows a change to any entry that has another after
   it. It does not show a change to the newest entry, or that the newest was removed. The git history does, and the daily job
   checks it. This prints nothing if no commit ever changed or removed a forecast:
