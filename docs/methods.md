@@ -17,9 +17,9 @@ forecaster built only from public data recover, and does it beat the forecasts o
 The day before, the load is told it may draw up to $m_t$, so it draws $x_t = \min(L, \max(m_t, 0))$.
 Two terms bind it:
 
-- **Energy budget.** It gives up at most a share $\rho$ of its energy: $\operatorname{mean}(L - x_t)/L \le \rho$.
+- **Energy budget.** It gives up at most a share $\rho$ of its energy: $\mathrm{mean}(L - x_t)/L \le \rho$.
 - **Exceedance standard.** It breaks the limit in at most a share $v$ of hours:
-  $\operatorname{mean}(\mathbb 1[x_t > \max(S_t, 0)]) \le v$.
+  $\mathrm{mean}(\mathbb 1[x_t > \max(S_t, 0)]) \le v$.
 
 Headroom is the largest $L$ that meets both. Each left-hand side can only rise with $L$, so bisection
 finds it ([`headroom.py`](../src/slackwatt/headroom.py)); the tests check that property on random inputs. Each region and year is

@@ -1,7 +1,7 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 95 tests; no downloads needed
+uv run pytest -n auto                          # 96 tests; no downloads needed
 cd web && npm test                             # 15 unit tests of the browser code
 npm run build && npm run e2e                   # 6 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
@@ -22,7 +22,7 @@ The first three run on every push, along with type checks, linting and a build o
 | [Whole study](../tests/test_report.py) | A broken path from forecasts to published numbers. It runs on a made-up grid where the right ranking is known |
 | [Daily run](../tests/test_pipeline.py) | Train, package, forecast, record, score and export, end to end. Also late data, faulty data, a source that is down and an altered model file |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
-| [Documents](../tests/test_docs.py) | A figure in the README that the study did not produce |
+| [Documents](../tests/test_docs.py) | A figure in the README that the study did not produce, or a formula or chart that GitHub cannot draw |
 | [Browser](../web/e2e/site.spec.ts) | A page that does not work, an altered ledger that passes, accessibility faults (axe) or sideways scrolling |
 
 ## Does someone else get the same numbers?

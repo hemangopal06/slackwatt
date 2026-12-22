@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -22,6 +23,17 @@ def test_fill_replaces_only_the_block() -> None:
     assert fill(text, f"{START}new{END}") == f"before {START}new{END} after"
     with pytest.raises(ValueError, match="missing"):
         fill(f"no end {START}", "x")
+
+
+def test_docs_avoid_what_github_cannot_draw() -> None:
+    """Both of these left an error box on a published page."""
+    for path in (ROOT / "README.md", *(ROOT / "docs").glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        assert "\\operatorname" not in text, f"{path.name}: GitHub does not allow this command"
+        for chart in re.findall(r"```mermaid\ngantt\n(.*?)```", text, re.DOTALL):
+            for line in chart.splitlines():
+                # Mermaid ends a label at its first colon, so a clock time in it breaks the chart.
+                assert not re.search(r"\d:\d", line.split(" :")[0]), f"{path.name}: {line}"
 
 
 @pytest.mark.skipif(not STUDY.exists(), reason="the study has not been run")

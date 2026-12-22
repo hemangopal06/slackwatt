@@ -58,15 +58,16 @@ For a target day $T$ in US Eastern time:
 gantt
   dateFormat YYYY-MM-DD HH:mm
   axisFormat %a %H:%M
+  todayMarker off
   section Known
-  Published demand            :done, 2026-12-20 00:00, 2026-12-22 00:00
-  12Z weather run arrives     :milestone, 2026-12-22 11:30, 0h
+  Published demand        :done, 2026-12-20 00:00, 2026-12-22 00:00
+  12Z weather run arrives :milestone, 2026-12-22 11:30, 0h
   section Issue
-  Forecast committed 12:20    :crit, milestone, 2026-12-22 12:20, 0h
+  Forecast committed      :crit, milestone, 2026-12-22 12:20, 0h
   section Target
-  Day T is forecast           :active, 2026-12-23 00:00, 2026-12-24 00:00
+  Day T is forecast       :active, 2026-12-23 00:00, 2026-12-24 00:00
   section Score
-  Demand for T published 10:45 :milestone, 2026-12-24 10:45, 0h
+  Demand for T published  :milestone, 2026-12-24 10:45, 0h
 ```
 
 ## Modules
