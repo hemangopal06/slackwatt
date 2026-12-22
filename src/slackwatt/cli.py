@@ -7,12 +7,14 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 import polars as pl
 import typer
 
 from slackwatt import ledger
 from slackwatt.config import lake_dir, raw_dir
+from slackwatt.regions import REGIONS
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 SITE = Path("web/public/data")
@@ -110,17 +112,30 @@ def train(out: Path = BUNDLE) -> None:
 
 
 @app.command()
-def issue(bundle: Path = BUNDLE, record: Path = RECORD, dry_run: bool = False) -> None:
-    """Forecast tomorrow and append it to the ledger."""
+def issue(
+    bundle: Path = BUNDLE, record: Path = RECORD, dry_run: bool = False, last_chance: bool = False
+) -> None:
+    """Forecast tomorrow and append it to the ledger.
+
+    Waits for every region unless --last-chance, which leaves late ones out. A run that should be
+    tried again later exits with code 75.
+    """
     from slackwatt import bundle as bundles
     from slackwatt import live
 
-    now = datetime.now(UTC)
-    day = now.date() + timedelta(1)
+    # Days are counted on the Eastern clock, the first of the 22 to reach midnight, so a run at any
+    # hour of the evening still forecasts a day that has not started anywhere.
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    day = today + timedelta(1)
     model, terms, history, ident = bundles.load(bundle)
-    demand = live.fetch_demand(raw_dir() / "eia930", now.date())
-    weather = live.fetch_weather(now.date())
-    fresh = live.check_inputs(demand, weather, now.date())
+    demand = live.fetch_demand(raw_dir() / "eia930", today)
+    weather = live.fetch_weather(today)
+    try:
+        need = live.MIN_REGIONS if last_chance else len(REGIONS)
+        fresh = live.check_inputs(demand, weather, today, need)
+    except live.StaleInputsError as e:
+        print(f"StaleInputsError: {e}")
+        raise typer.Exit(1 if last_chance else 75) from e
     past = live.raw_from_ledger(list(ledger.entries(record)))
     seen = pl.concat([history, past.select(history.columns)]) if past.height else history
     fc = live.forecast(model, demand, weather, seen, day).filter(pl.col("ba").is_in(fresh))

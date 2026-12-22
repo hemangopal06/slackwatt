@@ -4,9 +4,14 @@ Arms, all judged on the same hours and against the same limit:
 
   hindsight        curtail exactly what turned out to be needed (the published-study assumption)
   operator_point   trust the grid operator's own day-ahead forecast as it stands
-  operator_margin  the operator's forecast plus a safety margin sized from its past errors
+  operator_margin  the operator's forecast, calibrated on its own record, plus a safety margin
   model_point      trust our median forecast as it stands
+  model_flat       our median put through exactly the operator_margin treatment
   model_margin     our median plus a margin scaled by the model's own uncertainty that hour
+
+operator_margin and model_flat differ only in whose forecast goes in, so their gap is the value of
+a better forecast. model_flat and model_margin differ only in whether the margin knows how unsure
+the model is that hour, so their gap is the value of an hourly uncertainty estimate.
 
 Margins are always chosen on earlier years. Two questions are asked of each arm:
 
@@ -17,14 +22,15 @@ Margins are always chosen on earlier years. Two questions are asked of each arm:
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 import polars as pl
 
-from slackwatt.backtest import TEST_START
+from slackwatt.backtest import QCOLS, TEST_START
+from slackwatt.calibrate import calibrate
 from slackwatt.evaluate import diebold_mariano, scores, valid_operator
 from slackwatt.headroom import exceedance_rate, headroom, seasonal_limit
 from slackwatt.policy import RHO, Trigger, V, choose_margin
@@ -32,7 +38,9 @@ from slackwatt.regions import REGIONS
 
 F64 = npt.NDArray[np.float64]
 HISTORY_START = 2021
-ARMS = ("hindsight", "operator_point", "operator_margin", "model_point", "model_margin")
+ARMS = (
+    "hindsight", "operator_point", "operator_margin", "model_point", "model_flat", "model_margin",
+)  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,10 +50,17 @@ class RegionData:
     code: str
     year: npt.NDArray[np.int64]
     week: npt.NDArray[np.int64]
+    warm: npt.NDArray[np.bool_]  # April to October, when the summer record applies
     demand: F64
     limit: F64
+    operator_raw: F64
     operator: Trigger
+    flat: Trigger
     model: Trigger
+
+    def under(self, lim: dict[str, tuple[float, float]]) -> RegionData:
+        """The same hours judged against other limits."""
+        return replace(self, limit=np.where(self.warm, *lim[self.code]))
 
 
 def limits(demand: pl.DataFrame) -> dict[str, tuple[float, float]]:
@@ -62,43 +77,54 @@ def limits(demand: pl.DataFrame) -> dict[str, tuple[float, float]]:
     return out
 
 
-def operator_scale(df: pl.DataFrame) -> pl.Series:
-    """Typical size of the operator's error over the year before each forecast was used.
+def from_point(df: pl.DataFrame, column: str) -> pl.DataFrame:
+    """Give a bare point forecast a range, using only the record of its own past errors.
 
-    Shifted by three local days, more than the publication lag, so it is always known in time.
+    This is the same rolling conformal calibration our model gets, started from a range of zero
+    width: the median is corrected for bias, and the 95th percentile is learned from past misses.
     """
-    daily = (
-        df.group_by("day")
-        .agg((pl.col("operator_forecast") - pl.col("demand")).abs().mean().alias("e"))
-        .sort("day")
-        .with_columns(pl.col("e").rolling_mean(365, min_samples=30).shift(3).alias("s"))
-    )
-    return df.join(daily.select("day", "s"), on="day", how="left", maintain_order="left")["s"]
+    point = df.with_columns(pl.col(column).cast(pl.Float32).alias(c) for c in QCOLS)
+    return calibrate(point.drop("calibrated", strict=False))
 
 
 def prepare(forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> list[RegionData]:
+    """`forecasts` are calibrated. Placeholder operator values are dropped before anything else,
+    so they neither count against an operator nor inflate its margin."""
+    keys = ["ba", "valid"]
+    base = forecasts.filter(valid_operator()).sort("ba", "valid")
+    for name, column in (("operator", "operator_forecast"), ("flat", "q50")):
+        ranged = from_point(base, column).select(
+            *keys,
+            pl.col("q50").alias(f"{name}_mid"),
+            pl.col("q95").alias(f"{name}_high"),
+            pl.col("calibrated").alias(f"{name}_ok"),
+        )
+        base = base.join(ranged, on=keys, how="left")
     out = []
-    for (code,), g in forecasts.sort("valid").group_by("ba", maintain_order=True):
-        d = g.with_columns(operator_scale(g).alias("_s"))
-        d = d.filter(
+    for (code,), g in base.sort("ba", "valid").group_by("ba", maintain_order=True):
+        d = g.filter(
             pl.col("demand").is_not_null(),
-            pl.col("calibrated"),
-            pl.col("_s") > 0,
+            pl.col("calibrated") & pl.col("operator_ok") & pl.col("flat_ok"),
             pl.col("day").dt.year() >= HISTORY_START,
-            valid_operator(),
         )
         warm = d["day"].dt.month().is_between(4, 10).to_numpy()
-        a, b = lim[str(code)]
-        col = {c: d[c].to_numpy().astype(np.float64) for c in ("q50", "q95", "operator_forecast")}
+
+        def trigger(mid: str, high: str, d: pl.DataFrame = d) -> Trigger:
+            centre = d[mid].to_numpy().astype(np.float64)
+            return Trigger(centre, np.maximum(d[high].to_numpy().astype(np.float64) - centre, 1.0))
+
         out.append(
             RegionData(
                 code=str(code),
                 year=d["day"].dt.year().to_numpy().astype(np.int64),
                 week=d["day"].dt.ordinal_day().to_numpy().astype(np.int64) // 7,
                 demand=d["demand"].to_numpy().astype(np.float64),
-                limit=np.where(warm, a, b),
-                operator=Trigger(col["operator_forecast"], d["_s"].to_numpy()),
-                model=Trigger(col["q50"], np.maximum(col["q95"] - col["q50"], 1.0)),
+                warm=warm,
+                limit=np.where(warm, *lim[str(code)]),
+                operator_raw=d["operator_forecast"].to_numpy().astype(np.float64),
+                operator=trigger("operator_mid", "operator_high"),
+                flat=trigger("flat_mid", "flat_high"),
+                model=trigger("q50", "q95"),
             )
         )
     return out
@@ -122,14 +148,16 @@ def judge(d: RegionData, year: int, rho: float = RHO, v: float = V) -> list[dict
 
     perfect = headroom(d.limit[past] - d.demand[past], rho)
     add("hindsight", perfect.load, None, slack)
-    for name, t in (("operator", d.operator), ("model", d.model)):
-        before = t.take(past)
-        point = headroom(
-            d.limit[past] - d.demand[past], rho, d.limit[past] - before.centre, v
-        )  # fmt: skip
-        add(f"{name}_point", point.load, 0.0, d.limit[now] - t.centre[now])
-        m, h = choose_margin(before, d.limit[past], d.demand[past], rho, v)
-        add(f"{name}_margin", h.load, m, d.limit[now] - t.take(now).upper(m))
+    for arm, centre in (("operator_point", d.operator_raw), ("model_point", d.model.centre)):
+        before = headroom(d.limit[past] - d.demand[past], rho, d.limit[past] - centre[past], v)
+        add(arm, before.load, 0.0, d.limit[now] - centre[now])
+    for arm, t in (
+        ("operator_margin", d.operator),
+        ("model_flat", d.flat),
+        ("model_margin", d.model),
+    ):
+        m, h = choose_margin(t.take(past), d.limit[past], d.demand[past], rho, v)
+        add(arm, h.load, m, d.limit[now] - t.take(now).upper(m))
     return rows
 
 

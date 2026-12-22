@@ -46,7 +46,7 @@ export function TrackRecord({ live }: { live: Live }) {
         <h2>The public track record</h2>
         <p>
           Every forecast is committed to GitHub before the day it describes. Each one carries the fingerprint
-          of the one before, so none can be edited later without breaking the chain.
+          of the one before, so changing one later would show.
         </p>
       </header>
       <div className="two">

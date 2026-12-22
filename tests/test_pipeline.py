@@ -52,6 +52,8 @@ def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
     body = live.entry(fc, terms, DAY, datetime(2024, 11, 9, 17, 20, tzinfo=UTC), ident)
     record = tmp_path / "record"
     ledger.append(record, body)
+    (record / ".git").mkdir()
+    (record / ".git/config").write_text("a token lives here")
     assert ledger.verify(record) == 1
     book = list(ledger.entries(record))
 
@@ -72,6 +74,8 @@ def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
     assert (out / "ledger/2024/2024-11-10.json").read_bytes() == ledger.files(record)[
         0
     ].read_bytes()
+
+    assert not (out / "ledger/.git").exists()
 
     # Before anything has happened there is nothing to score, and the page must still build.
     export.live(out, record, known)
@@ -101,13 +105,18 @@ def test_draw_respects_limit_and_load() -> None:
         *(pl.lit(100.0).alias(c) for c in QCOLS), *(pl.lit(1.0).alias(f"raw_{c}") for c in QCOLS)
     )
     fc = fc.with_columns(
-        pl.Series("q50", [100.0, 100.0, 100.0]), pl.Series("q95", [110.0, 150.0, 400.0])
+        pl.Series("q50", [100.0, 100.0, 100.0]),
+        pl.Series("q95", [110.0, 150.0, 400.0]),
+        calibrated=True,
     )
     terms = {"PJM": live.Terms(load=60, margin=2.0, warm_limit=999, cold_limit=250.4)}
     body = live.entry(fc, terms, DAY, datetime(2024, 11, 9, 17, tzinfo=UTC), "m")
     r = body["regions"]["PJM"]
     assert r["limit"] == 250
     assert r["draw"] == [60, 50, 0]  # room for all of it, for part of it, for none
+    raw = fc.with_columns(calibrated=False)
+    with pytest.raises(ValueError, match="calibrate"):
+        live.entry(raw, terms, DAY, datetime(2024, 11, 9, 17, tzinfo=UTC), "m")
 
 
 @pytest.fixture
@@ -125,6 +134,9 @@ def test_one_late_region_is_left_out(inputs: tuple[pl.DataFrame, pl.DataFrame]) 
     late = (pl.col("ba") == "TVA") & (pl.col("valid") > datetime(2024, 11, 8))
     fresh = live.check_inputs(demand.filter(~late), weather, date(2024, 11, 9))
     assert set(REGIONS) - set(fresh) == {"TVA"}
+    # The first run of the day waits for everyone.
+    with pytest.raises(live.StaleInputsError, match="TVA"):
+        live.check_inputs(demand.filter(~late), weather, date(2024, 11, 9), len(REGIONS))
 
 
 def test_stale_inputs_stop_the_run(inputs: tuple[pl.DataFrame, pl.DataFrame]) -> None:

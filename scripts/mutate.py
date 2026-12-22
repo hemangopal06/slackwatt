@@ -1,0 +1,84 @@
+"""Do the tests notice when the code is wrong? Break one line at a time and see.
+
+Each mutation is a plausible mistake. It is applied to a copy of the package, and the named test
+files must then fail. A surviving mutation means a claim nobody is checking.
+
+    uv run python scripts/mutate.py
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).parents[1]
+MUTATIONS = [
+    # file, original, broken, tests that should object
+    ("headroom.py", "np.clip(load - np.maximum(slack, 0.0), 0.0, None)", "np.abs(load - slack)", "headroom"),
+    ("headroom.py", "drawn > np.maximum(slack, 0.0) + 1e-9", "drawn > slack + 1e-9", "headroom"),
+    ("headroom.py", "(month >= 4) & (month <= 10)", "(month >= 5) & (month <= 10)", "headroom study"),
+    ("features.py", "LAGS = (48,", "LAGS = (24,", "leakage"),
+    ("features.py", '(pl.col("day") + pl.duration(days=2))', '(pl.col("day") + pl.duration(days=1))', "leakage"),
+    ("features.py", '(pl.col("day") - pl.duration(days=1)).alias("issue")', 'pl.col("day").alias("issue")', "leakage"),
+    ("calibrate.py", "KNOWN_LAG_DAYS = 2", "KNOWN_LAG_DAYS = 0", "calibrate"),
+    ("calibrate.py", "np.ceil((n + 1) * q)", "np.floor(n * q * 0.98)", "calibrate"),
+    ("clean.py", "SPIKE = 0.20", "SPIKE = 0.90", "clean"),
+    ("clean.py", "STUCK_HOURS = 6", "STUCK_HOURS = 60", "clean"),
+    ("evaluate.py", "np.maximum(p * e, (p - 1) * e)", "np.maximum(p * e, (1 - p) * e)", "study"),
+    ("evaluate.py", "np.sqrt(max(float(var), 1e-30) / n)", "np.sqrt(max(float(var), 1e-30))", "study"),
+    ("study.py", "past, now = d.year < year, d.year == year", "past, now = d.year <= year, d.year == year", "study"),
+    ("study.py", ".shift(3)", ".shift(0)", "study"),
+    ("policy.py", "limit - trigger.upper(float(m))", "limit - trigger.upper(float(m) / 2)", "study"),
+    ("ledger.py", 'if e["prev"] != prev:', "if False:", "ledger"),
+    ("ledger.py", 'past[-1].stem >= day', 'past[-1].stem == day', "ledger"),
+    ("live.py", "timedelta(hours=16)", "timedelta(hours=64)", "pipeline"),
+    ("live.py", "np.floor(limit - upper)", "np.floor(limit - g[\"q50\"].to_numpy())", "pipeline"),
+    ("bundle.py", "if _sha256(folder / name) != want:", "if False:", "pipeline"),
+    ("ingest/eia930.py", "- interval 1 hour as valid", "- interval 0 hour as valid", "ingest"),
+    ("api.py", "round(site * d / pool, 3)", "round(min(site, d), 3)", "api"),
+]  # fmt: skip
+
+
+def survives(m: tuple[str, str, str, str]) -> bool:
+    file, old, new, tests = m
+    with tempfile.TemporaryDirectory() as tmp:
+        for part in ("src", "tests"):
+            shutil.copytree(ROOT / part, Path(tmp, part))
+        # The parity tests also read the browser's fixture.
+        Path(tmp, "web/src/test").mkdir(parents=True)
+        shutil.copy(ROOT / "web/src/test/parity.json", Path(tmp, "web/src/test"))
+        path = Path(tmp, "src/slackwatt", file)
+        path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+        cmd = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"]
+        cmd += [f"tests/test_{t}.py" for t in tests.split()]
+        env = os.environ | {"PYTHONPATH": f"{Path(tmp, 'src')}{os.pathsep}{tmp}"}
+        r = subprocess.run(cmd, cwd=tmp, env=env, capture_output=True, text=True, check=False)
+        if r.returncode not in (0, 1):  # 1 is "tests failed"; anything else is a broken setup
+            raise RuntimeError(r.stdout + r.stderr)
+        return r.returncode == 0
+
+
+def main() -> int:
+    for file, old, *_ in MUTATIONS:
+        found = (ROOT / "src/slackwatt" / file).read_text(encoding="utf-8").count(old)
+        if found != 1:
+            raise SystemExit(f"{file}: expected exactly one {old!r}, found {found}")
+    with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as pool:
+        # Control: with nothing broken, every one of these test files has to pass in the copy.
+        names = " ".join(sorted({t for m in MUTATIONS for t in m[3].split()}))
+        if not pool.submit(survives, ("ledger.py", "GENESIS", "GENESIS", names)).result():
+            raise SystemExit("the tests fail in the copy even without a mutation")
+        alive = list(pool.map(survives, MUTATIONS))
+    for m, s in zip(MUTATIONS, alive, strict=True):
+        print("SURVIVED" if s else "caught  ", m[0], "|", m[2])
+    print(f"{alive.count(False)} of {len(alive)} caught")
+    return int(any(alive))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

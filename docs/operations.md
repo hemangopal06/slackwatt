@@ -53,22 +53,24 @@ Everything runs on GitHub, with no servers and no secrets beyond the token Actio
 | Workflow | When | Does |
 | --- | --- | --- |
 | `ci.yml` | Every push and pull request | Lint, types, tests, website build, browser tests, container |
-| `daily.yml` | 17:20 UTC, and 18:50 as a second try | Issues a forecast, scores past ones, deploys |
+| `daily.yml` | 17:20 UTC, and 18:50 as a last chance | Issues a forecast, scores past ones, deploys |
 | `site.yml` | Changes to `web/`, or by hand | Rebuilds and deploys the website |
 
 To release a new model: `slackwatt train`, `tar -czf bundle.tar.gz bundle`, attach it to a new release tagged
-`model-YYYY-MM`, then change `BUNDLE_TAG` in `daily.yml`. Every ledger entry records the bundle's id, so the
+`model-YYYY-MM`, then change `BUNDLE_TAG` and `BUNDLE_SHA256` in `daily.yml`. Every ledger entry records the bundle's id, so the
 switch is visible in the record.
 
 ## When something goes wrong
 
-The daily job opens an issue titled "Daily forecast failed" with a link to the run.
+At 17:20 the job waits for all 22 regions. If any input is late it stops quietly and leaves it to the 18:50 run, which
+goes ahead with at least 18 regions and leaves the late ones out. If that also fails, an issue titled "Daily forecast
+failed" is opened with a link to the run.
 
 | Message | Meaning | What to do |
 | --- | --- | --- |
-| `StaleInputsError: 12Z weather run` | The archive has not received this morning's run | Nothing. The 18:50 run tries again |
-| `StaleInputsError: demand` | EIA has not published yesterday | Nothing. If it lasts days, check EIA's [status page](https://www.eia.gov/electricity/gridmonitor/) |
-| `does not match its manifest` | The bundle changed after release | Do not bypass. Rebuild and re-release |
+| `StaleInputsError: 12Z weather run` | The archive has not received this morning's run | Nothing. If it repeats, check the [archive](https://mesonet.agron.iastate.edu/mos/) |
+| `StaleInputsError: demand` | EIA has not published yesterday for more than four regions | Nothing. If it lasts days, check EIA's [status page](https://www.eia.gov/electricity/gridmonitor/) |
+| `bundle.tar.gz: FAILED` | The release file is not the one `daily.yml` names | Do not bypass. Rebuild and re-release |
 | `will not write` a day | That day already has a forecast | Nothing. The ledger refuses second versions by design |
 | `does not follow the entry before it` | The ledger was edited | Restore the file from git history |
 
@@ -78,8 +80,10 @@ A missed day stays missing. Never back-fill the ledger: its value is that every 
 
 - The API reads files and holds no secrets. Its container runs without root, with a read-only file system and no
   Linux capabilities.
-- Neural weights load with `weights_only=True`, so a tampered file cannot run code, and every file in the bundle is
-  checked against its SHA-256 first.
-- Workflows ask for the least permission each job needs. Only the forecast job can write, and only to push the record
-  and open issues.
+- Neural weights load with `weights_only=True`, so a tampered file cannot run code. The bundle must match the
+  SHA-256 written in `daily.yml`.
+- Workflows ask for the least permission each job needs. The forecast job can push and open issues; the site job can
+  deploy Pages; the rest only read. Third-party actions are pinned to commits.
+- The `record` branch refuses force pushes and deletion. The hash chain shows that an entry was changed. It cannot stop
+  an owner from rebuilding the whole chain, so anyone relying on it should keep a copy of a recent hash.
 - SQL typed on the website runs in the visitor's own browser, on public data.

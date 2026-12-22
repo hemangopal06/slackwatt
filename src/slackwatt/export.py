@@ -82,7 +82,11 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
         raise ValueError("the ledger is empty")
     ledger.verify(record)
     shutil.rmtree(out / "ledger", ignore_errors=True)
-    shutil.copytree(record, out / "ledger")
+    names = [p.relative_to(record) for p in ledger.files(record)]
+    # File by file: `record` is a git checkout whose .git folder can hold an access token.
+    for name in names:
+        (out / "ledger" / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(record / name, out / "ledger" / name)
     s = score(book, demand)
 
     actual = {
@@ -121,6 +125,6 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
             "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "issues": issues,
             "scores": days.to_dicts(),
-            "ledger": [p.relative_to(record).as_posix() for p in ledger.files(record)],
+            "ledger": [n.as_posix() for n in names],
         },
     )

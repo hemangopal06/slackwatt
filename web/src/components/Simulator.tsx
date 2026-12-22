@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getHours, type Hours, type RegionMeta, type Study } from "../lib/data";
-import { num, pct, power } from "../lib/format";
+import { localDays, num, pct, power } from "../lib/format";
 import { headroom, outcome } from "../lib/headroom";
 
 type Mode = "hindsight" | "slackwatt" | "operator";
@@ -12,13 +12,7 @@ const MODES: { id: Mode; label: string }[] = [
 ];
 
 const HOURS_A_YEAR = 8766;
-const UTC_OFFSET: Record<string, number> = {
-  "America/New_York": 5,
-  "America/Chicago": 6,
-  "America/Denver": 7,
-  "America/Phoenix": 7,
-  "America/Los_Angeles": 8,
-};
+const dayNumber = (year: number) => Date.UTC(year, 0, 1) / 86400000;
 
 /** Slack the load is told it may use, and the slack that was really there. */
 function series(h: Hours, mode: Mode, margin: number) {
@@ -35,12 +29,12 @@ function series(h: Hours, mode: Mode, margin: number) {
 }
 
 /** Deepest cut on each day of one year, as a share of the load. */
-function dailyCuts(h: Hours, called: Float64Array, load: number, year: number, tz: string) {
-  const first = Date.UTC(year, 0, 1) / 86400000;
-  const days = new Float32Array(366).fill(Number.NaN);
+function dailyCuts(day: Int32Array, called: Float64Array, load: number, year: number) {
+  const first = dayNumber(year);
+  const days = new Float32Array(dayNumber(year + 1) - first).fill(Number.NaN);
   for (let i = 0; i < called.length; i++) {
-    const d = Math.floor((h.hour[i] - UTC_OFFSET[tz]) / 24) - first;
-    if (d < 0 || d > 365) continue;
+    const d = day[i] - first;
+    if (d < 0 || d >= days.length) continue;
     const cut = load > 0 ? 1 - Math.min(load, Math.max(called[i], 0)) / load : 0;
     if (!(days[d] >= cut)) days[d] = cut;
   }
@@ -84,7 +78,12 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
   const [error, setError] = useState<string>();
   const meta = regions.find((r) => r.code === code) ?? regions[0];
   const result = study.regions.find((r) => r.ba === code) ?? study.regions[0];
-  const [load, setLoad] = useState(Math.round(result.load / 50) * 50);
+  const top = Math.max(100, Math.ceil((result.headroom.hindsight * 2) / 100) * 100);
+  const step = top > 8000 ? 50 : 10;
+  const [asked, setLoad] = useState<number>();
+  // Until the visitor picks a size, start from the one that would have been offered beforehand.
+  const snap = (x: number) => Math.min(top, Math.max(step, Math.floor(x / step) * step));
+  const load = snap(asked ?? result.load);
 
   useEffect(() => {
     let live = true;
@@ -97,7 +96,7 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
     };
   }, [code]);
 
-  const h = hours?.code === code ? hours.h : undefined;
+  const h = hours?.code === code && hours.h.hour.length > 0 ? hours.h : undefined;
   const run = useMemo(() => {
     if (!h) return undefined;
     const s = series(h, mode, result.margin);
@@ -107,16 +106,15 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
   const out = useMemo(() => (run ? outcome(load, run.called, run.slack) : undefined), [run, load]);
   const years = useMemo(() => {
     if (!h || !run) return [];
-    const from = new Date(h.hour[24] * 3600000).getUTCFullYear();
-    const to = new Date(h.hour[h.hour.length - 48] * 3600000).getUTCFullYear();
+    const day = localDays(h.hour, meta.tz);
+    const from = new Date(day[0] * 86400000).getUTCFullYear();
+    const to = new Date(day[day.length - 1] * 86400000).getUTCFullYear();
     return Array.from({ length: to - from + 1 }, (_, i) => from + i).map((y) => ({
       y,
-      cuts: dailyCuts(h, run.called, load, y, meta.tz),
+      cuts: dailyCuts(day, run.called, load, y),
     }));
   }, [h, run, load, meta.tz]);
 
-  const top = Math.max(100, Math.ceil((result.headroom.hindsight * 2) / 100) * 100);
-  const step = top > 8000 ? 50 : 10;
   const over = out ? out.exceeded * HOURS_A_YEAR : 0;
 
   return (
@@ -137,8 +135,7 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
               value={code}
               onChange={(e) => {
                 setCode(e.target.value);
-                const r = study.regions.find((x) => x.ba === e.target.value);
-                if (r) setLoad(Math.round(r.load / 10) * 10);
+                setLoad(undefined);
               }}
             >
               {regions.map((r) => (
@@ -175,7 +172,7 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
             type="button"
             className="btn quiet"
             disabled={!run}
-            onClick={() => run && setLoad(Math.max(step, Math.floor(run.most / step) * step))}
+            onClick={() => run && setLoad(run.most)}
           >
             Find the largest that fits
           </button>

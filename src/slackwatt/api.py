@@ -69,6 +69,10 @@ def _latest() -> ledger.Entry:
     return entry
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
 @lru_cache(maxsize=1)
 def _margins() -> dict[str, float]:
     """Each region's margin as it was fixed before the test years that a simulation replays."""
@@ -78,9 +82,9 @@ def _margins() -> dict[str, float]:
 
 @lru_cache(maxsize=len(REGIONS))
 def _hours(code: str) -> dict[str, np.ndarray[Any, np.dtype[np.float64]]]:
-    df = pl.scan_parquet(site_dir() / "backtest.parquet").filter(pl.col("ba") == code).collect()
+    table = pl.scan_parquet(site_dir() / "backtest.parquet")
+    df = table.filter("compared", pl.col("ba") == code).collect()  # the hours the study judges
     cols = ("demand", "q50", "q95", "operator", "limit")
-    df = df.drop_nulls(cols)
     return {c: df[c].to_numpy().astype(np.float64) for c in cols}
 
 
@@ -134,7 +138,7 @@ def metrics() -> Response:
     found = ledger.files(site_dir() / "ledger")
     if found:
         issued = datetime.fromisoformat(_latest()["issued_at"])
-        FORECAST_AGE.set((datetime.now(UTC) - issued).total_seconds())
+        FORECAST_AGE.set((_now() - issued).total_seconds())
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -152,6 +156,9 @@ def outlook(
     if code not in e["regions"]:
         raise HTTPException(404, f"{code} was left out of this forecast because its data was stale")
     r = e["regions"][code]
+    if r["hours"][-1] + 3600 <= _now().timestamp():
+        # Acting on an expired instruction is worse than knowing there is none.
+        raise HTTPException(503, f"the latest forecast was for {e['target_day']}, which is over")
     pool = r["load"]
     site = float(site_mw or pool)
     if site > pool:
@@ -167,7 +174,7 @@ def outlook(
         hours=[
             Hour(
                 start=datetime.fromtimestamp(h, UTC),
-                may_draw_mw=round(site * d / pool, 3),
+                may_draw_mw=round(site * d / pool, 3) if pool else 0.0,
                 curtailed=d < pool,
                 demand_p05=a,
                 demand_p50=b,

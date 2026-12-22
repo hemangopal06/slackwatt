@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 import numpy as np
 import polars as pl
@@ -33,10 +33,13 @@ def region(error: float, years: tuple[int, ...] = (2021, 2022, 2023)) -> study.R
     return study.RegionData(
         code="MISO",
         year=year,
+        warm=np.ones(len(demand), dtype=bool),
         week=np.tile(hour // 168, len(years)).astype(np.int64),
         demand=demand,
         limit=np.full(len(demand), demand.max()),
+        operator_raw=demand * (1 + 1.5 * error * noise),
         operator=Trigger(demand * (1 + 1.5 * error * noise), np.full(len(demand), 30.0)),
+        flat=Trigger(forecast, np.full(len(demand), 1.645 * error * 1000)),
         model=Trigger(forecast, np.full(len(demand), 1.645 * error * 1000)),
     )
 
@@ -76,6 +79,13 @@ def test_chosen_margin_meets_both_terms() -> None:
         assert headroom(slack, RHO, d.limit - d.model.upper(other), V).load <= h.load + 2
 
 
+def test_judging_under_another_limit() -> None:
+    d = region(0.02)
+    higher = d.under({"MISO": (float(d.limit[0]) + 100, 0.0)})
+    a, b = (study.run([x], [2023]).filter(arm="hindsight")["load"][0] for x in (d, higher))
+    assert b == pytest.approx(a + 100, abs=60)
+
+
 def test_bootstrap_interval_covers_a_real_gain_and_not_zero() -> None:
     d = region(0.03)
     rows = study.run([d], [2023])
@@ -85,15 +95,37 @@ def test_bootstrap_interval_covers_a_real_gain_and_not_zero() -> None:
     assert b["lo"] * 1e3 - 25 < load["model_margin"] - load["operator_margin"] < b["hi"] * 1e3 + 25
 
 
-def test_operator_scale_never_uses_recent_errors() -> None:
-    days = [date(2024, 1, 1) + timedelta(i) for i in range(60)]
-    df = pl.DataFrame({"day": days, "operator_forecast": [110.0] * 60, "demand": [100.0] * 60})
-    changed = df.with_columns(
-        pl.when(pl.col("day") >= days[50]).then(5.0).otherwise("demand").alias("demand")
+def hourly(days: int) -> pl.DataFrame:
+    """A calibrated-looking forecast frame whose operator is always 10% too high."""
+    rng = np.random.default_rng(1)
+    valid = [datetime(2022, 1, 1) + timedelta(hours=i) for i in range(24 * days)]
+    demand = 1000 + rng.normal(0, 20, len(valid))
+    return pl.DataFrame(
+        {"valid": valid, "demand": demand, "operator_forecast": 1.1 * demand, "level": 1000.0}
+        | {c: demand for c in study.QCOLS}
+    ).with_columns(
+        pl.lit("PJM").alias("ba"), pl.col("valid").dt.date().alias("day"), calibrated=True
     )
-    a, b = study.operator_scale(df), study.operator_scale(changed)
-    assert a[:53].equals(b[:53], null_equal=True)
-    assert a[53] != b[53]
+
+
+def test_operators_get_their_bias_corrected() -> None:
+    d = study.from_point(hourly(100), "operator_forecast").filter("calibrated")
+    assert d.height > 0
+    assert (d["q50"] / d["demand"] - 1).abs().max() < 0.005
+
+
+def test_placeholders_do_not_touch_an_operators_margin() -> None:
+    df = hourly(120)
+    broken = df.with_columns(
+        pl.when(pl.col("valid").dt.day() == 7)
+        .then(9999999.0)
+        .otherwise("operator_forecast")
+        .alias("operator_forecast")
+    )
+    lim = {"PJM": (1100.0, 1100.0)}
+    (a,), (b,) = study.prepare(df, lim), study.prepare(broken, lim)
+    assert len(b.demand) < len(a.demand)
+    assert b.operator.scale.max() < 2 * a.operator.scale.max()
 
 
 def test_seasonal_limits_split_by_local_month() -> None:

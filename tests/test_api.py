@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +34,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     demand = 60 + 30 * rng.random(2000)
     pl.DataFrame({"demand": demand, "q50": demand + rng.normal(0, 2, 2000)}).with_columns(
         pl.lit("MISO").alias("ba"),
+        pl.lit(True).alias("compared"),
         (pl.col("q50") + 4).alias("q95"),
         (pl.col("q50") + 1).alias("operator"),
         pl.lit(100.0).alias("limit"),
@@ -40,6 +42,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("SLACKWATT_SITE", str(tmp_path))
     api._margins.cache_clear()
     api._hours.cache_clear()
+    monkeypatch.setattr(api, "_now", lambda: datetime(2026, 12, 24, 20, tzinfo=UTC))
     return TestClient(api.app)
 
 
@@ -68,6 +71,15 @@ def test_no_forecast_yet(
 ) -> None:
     monkeypatch.setenv("SLACKWATT_SITE", str(tmp_path / "empty"))
     assert client.get("/v1/outlook/MISO").status_code == 503
+
+
+def test_an_expired_forecast_is_not_served(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api, "_now", lambda: datetime(2026, 12, 27, tzinfo=UTC))
+    r = client.get("/v1/outlook/MISO")
+    assert r.status_code == 503
+    assert "2026-12-25" in r.json()["detail"]
 
 
 def test_simulate(client: TestClient) -> None:

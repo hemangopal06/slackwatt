@@ -73,3 +73,4 @@ addopts = "-q"
 # Commands import lazily so that `slackwatt verify` does not load a deep learning library.
 "src/slackwatt/cli.py" = ["PLC0415", "T201"]
 "src/slackwatt/report.py" = ["E501"]  # generated Markdown
+"scripts/*" = ["E501", "S603", "T201"]

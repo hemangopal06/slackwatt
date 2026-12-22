@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import type { Call, Live, RegionMeta } from "../lib/data";
-import { clock, longDate, num, pct, power } from "../lib/format";
+import { clock, localHour, longDate, num, pct, power } from "../lib/format";
 import { DayChart } from "./DayChart";
 
 const GROUPS = ["RTO/ISO", "Southeast", "West"];
@@ -125,8 +125,8 @@ export function Board({ live, regions }: { live: Live; regions: RegionMeta[] }) 
         <div className="row ticks" aria-hidden="true">
           <span>Local hour</span>
           <span className="cells">
-            {Array.from({ length: 24 }, (_, h) => (
-              <span key={h}>{h % 6 === 0 ? ["12 am", "6 am", "12 pm", "6 pm"][h / 6] : ""}</span>
+            {issue.regions[shown[0].code].hours.map((h) => (
+              <span key={h}>{localHour(h, shown[0].tz) % 6 === 0 ? clock(h, shown[0].tz) : ""}</span>
             ))}
           </span>
           <span>Deepest cut leaves</span>

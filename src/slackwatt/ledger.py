@@ -1,9 +1,12 @@
-"""A public record of forecasts that cannot be quietly edited.
+"""A public record of forecasts, in which an edit shows.
 
-Each issued forecast is one JSON file holding the hash of the file before it, so changing any
-past forecast breaks every later link. The hash proves order and integrity, not time: *when* a
-forecast was made is shown by the public commit that added it. Entries store what was issued and
-never outcomes, because outcomes get revised by EIA and are joined on afterwards.
+Each issued forecast is one JSON file holding the hash of the file before it, so changing one
+past forecast breaks every later link. Someone who controls the record could still rebuild the
+whole chain, so anyone relying on it should keep a copy of a recent hash. When a forecast was
+made is shown by the public commit that added it, on a branch that refuses force pushes.
+
+Entries store what was issued and never outcomes, because outcomes get revised by EIA and are
+joined on afterwards.
 """
 
 from __future__ import annotations

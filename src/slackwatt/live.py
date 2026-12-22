@@ -75,7 +75,9 @@ def fetch_weather(today: date, days: int = 11) -> pl.DataFrame:
     return pl.concat(parts)
 
 
-def check_inputs(demand: pl.DataFrame, weather: pl.DataFrame, today: date) -> list[str]:
+def check_inputs(
+    demand: pl.DataFrame, weather: pl.DataFrame, today: date, at_least: int = MIN_REGIONS
+) -> list[str]:
     """Regions fit to forecast. Raises when the sources are too stale to issue anything."""
     run = datetime.combine(today, time(12))
     have = weather.filter(pl.col("run") == run)["station"].n_unique()
@@ -89,8 +91,9 @@ def check_inputs(demand: pl.DataFrame, weather: pl.DataFrame, today: date) -> li
         .filter(pl.col("last") >= run - timedelta(hours=16))
     )
     fresh = set(recent["ba"])
-    if len(fresh) < MIN_REGIONS:
-        raise StaleInputsError(f"demand: only {len(fresh)} regions are up to date")
+    if len(fresh) < at_least:
+        late = ", ".join(sorted(set(REGIONS) - fresh))
+        raise StaleInputsError(f"demand: not up to date for {late}")
     return [c for c in REGIONS if c in fresh]
 
 
@@ -135,6 +138,8 @@ def entry(
     fc: pl.DataFrame, terms: dict[str, Terms], day: date, issued: datetime, model_id: str
 ) -> ledger.Entry:
     """The ledger body: forecasts and the instruction each region's flexible load receives."""
+    if not fc["calibrated"].all():
+        raise ValueError("too little history to calibrate: refusing to issue raw quantiles")
     regions: dict[str, Any] = {}
     for (code,), g in fc.sort("valid").group_by("ba", maintain_order=True):
         t = terms[str(code)]

@@ -80,7 +80,8 @@ def design() -> pl.DataFrame:
             dev = cal.filter(pl.col("day").dt.year().is_in([2021, 2022]))
             year = st.run(st.prepare(cal, lim), [2022])
             arms = {a: v["share"] for a, v in st.totals(year).items()}
-            kept = {"point": arms["model_point"], "margin": arms["model_margin"]}
+            kept = {k: arms[f"model_{k}"] for k in ("point", "flat", "margin")}
+            kept["operator_margin"] = arms["operator_margin"]
             rows.append({"model": model, "window": window} | summary(dev) | kept)
             log.info("%s", rows[-1])
     return pl.DataFrame(rows)
@@ -164,11 +165,15 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     )
     sens = pl.DataFrame(
         [
-            {"rho": rho, "v": v, "arm": a, "gw": t["gw"], "share": t["share"]}
+            {"rho": rho, "v": v, "limit": "whole period"}
+            | {"arm": a, "gw": t["gw"], "share": t["share"]}
             for rho, v in ((0.0025, V), (RHO, 1e-4), (RHO, V), (RHO, 5e-3), (0.01, V))
-            for a, t in st.totals(st.run(data, years, rho, v)).items()
+            for a, t in (
+                arms if (rho, v) == (RHO, V) else st.totals(st.run(data, years, rho, v))
+            ).items()
         ]
     )
+    sens = pl.concat([sens, known_limit(demand, data, years)])
     cover = coverage(test)
     terms = choose_terms(data, lim)
     acc = summary(test)
@@ -179,7 +184,7 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     for r in mean.iter_rows(named=True):
         head.setdefault(r["ba"], {})[r["arm"]] = r["load"]
     first = rows.filter(pl.col("year") == TEST_START, pl.col("arm") == "model_margin")
-    before = dict(first.select("ba", "margin").iter_rows())
+    before = {b: (x, m) for b, x, m in first.select("ba", "commit_load", "margin").iter_rows()}
     days = test["day"]
     study: dict[str, Any] = {
         "period": [str(days.min()), str(days.max())],
@@ -204,8 +209,8 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         "regions": [
             {k: r[k] for k in ("ba", "mape", "operator_mape", "dm_t", "cover90")}
             | {"headroom": head[r["ba"]]}
-            # The simulator replays the test years, so it gets the margin fixed before them.
-            | {"load": terms[r["ba"]].load, "margin": before[r["ba"]]}
+            # The simulator replays the test years, so it starts from terms fixed before them.
+            | dict(zip(("load", "margin"), before[r["ba"]], strict=True))
             for r in region.iter_rows(named=True)
         ],
     }
@@ -224,6 +229,26 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         t.write_csv(results / f"{name}.csv", float_precision=6)
     docs.mkdir(exist_ok=True)
     (docs / "results.md").write_text(markdown(study, tables), encoding="utf-8", newline="\n")
+
+
+def known_limit(demand: pl.DataFrame, data: list[st.RegionData], years: list[int]) -> pl.DataFrame:
+    """The experiment again, with each year judged against the record as it stood on 1 January.
+
+    The main results follow the published study and use the record of the whole period, which
+    nobody knew at the time. Here demand can also pass the record without any new load.
+    """
+    parts = []
+    for y in years:
+        lim = st.limits(demand.filter(pl.col("valid") < pl.datetime(y, 1, 1)))
+        parts.append(st.run([d.under(lim) for d in data], [y]))
+    t = st.totals(pl.concat(parts))
+    return pl.DataFrame(
+        [
+            {"rho": RHO, "v": V, "limit": "record so far", "arm": a}
+            | {"gw": x["gw"], "share": x["share"]}
+            for a, x in t.items()
+        ]
+    )
 
 
 def choose_terms(
@@ -272,7 +297,8 @@ ARM_NAMES = {
     "operator_point": "Operator forecast, as is",
     "operator_margin": "Operator forecast, with a tuned margin",
     "model_point": "Slackwatt median, as is",
-    "model_margin": "Slackwatt, with its own margin",
+    "model_flat": "Slackwatt median, with the same tuned margin",
+    "model_margin": "Slackwatt, with its own hourly margin",
 }
 
 
@@ -294,7 +320,12 @@ def markdown(s: dict[str, Any], t: dict[str, pl.DataFrame]) -> str:
         .filter(pl.col("arm") != "hindsight")
         .with_columns(
             pl.col("arm").replace_strict(ARM_NAMES),
-            pl.format("rho {}%, v {}", (pl.col("rho") * 100).round(2), "v").alias("terms"),
+            pl.format(
+                "budget {}%, exceedance {}%, limit: {}",
+                (pl.col("rho") * 100).round(2),
+                (pl.col("v") * 100).round(2),
+                "limit",
+            ).alias("terms"),
             pl.col("share") * 100,
         )
         .pivot(on="arm", index="terms", values="share")
@@ -338,7 +369,11 @@ region and year. The terms allow {s["v"] * 8766:.1f}.
 
 {_table(arms, f)}
 
-Slackwatt minus the operator forecast with a tuned margin: {g["gw"]:.1f} GW (95% interval {g["lo"]:.1f} to
+The last three rows with a margin get the same calibration and the same margin search. The operator row and
+the "same tuned margin" row differ only in whose forecast goes in. The last two differ only in whether the
+margin knows how unsure the model is that hour.
+
+Slackwatt with its own hourly margin, minus the operator forecast with a tuned margin: {g["gw"]:.1f} GW (95% interval {g["lo"]:.1f} to
 {g["hi"]:.1f}, week-block bootstrap, {g["reps"]} draws, margins held fixed).
 
 ### Share of hindsight headroom kept, by year (%)
