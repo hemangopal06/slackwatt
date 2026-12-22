@@ -1,11 +1,11 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 96 tests; no downloads needed
+uv run pytest -n auto                          # 104 tests; no downloads needed
 cd web && npm test                             # 15 unit tests of the browser code
 npm run build && npm run e2e                   # 6 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
-uv run python scripts/mutate.py                # 36 deliberate bugs
+uv run python scripts/mutate.py                # 47 deliberate bugs
 uv run python scripts/benchmark.py             # needs the model bundle and the data
 ```
 
@@ -19,10 +19,11 @@ The first three run on every push, along with type checks, linting and a build o
 | [Solver](../tests/test_headroom.py), property-based | Wrong math on odd inputs. Random cases check that both terms rise with load and that no forecast beats hindsight |
 | [Calibration](../tests/test_calibrate.py) | Ranges that are too narrow, or that learn from days not yet known |
 | [Study](../tests/test_study.py) | An unfair experiment: margins that see the year being judged, placeholder values that inflate an operator's margin |
+| [Operators](../tests/test_operators.py) | An opponent made weaker than it is: a forecast left an hour off, or an error that repeats every day held against it |
 | [Whole study](../tests/test_report.py) | A broken path from forecasts to published numbers. It runs on a made-up grid where the right ranking is known |
 | [Daily run](../tests/test_pipeline.py) | Train, package, forecast, record, score and export, end to end. Also late data, faulty data, a source that is down and an altered model file |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
-| [Documents](../tests/test_docs.py) | A figure in the README that the study did not produce, or a formula or chart that GitHub cannot draw |
+| [Documents](../tests/test_docs.py) | A finding in the README that does not match the study, or a formula or chart that GitHub cannot draw |
 | [Browser](../web/e2e/site.spec.ts) | A page that does not work, an altered ledger that passes, accessibility faults (axe) or sideways scrolling |
 
 ## Does someone else get the same numbers?
@@ -32,14 +33,33 @@ statistics. It reproduced every headline number the public files allow. [`rechec
 nothing from the package and fails if a figure cannot be reproduced. It found one difference, in one region and year. The
 public file is rounded to whole megawatts, and that moved one hour across the limit.
 
-The same session questioned the wording of several findings, and the README and website were corrected. It could not check
-the arms that need data from before 2023, nor the bootstrap interval.
+The operators' forecasts were [corrected](decisions.md#an-unfair-comparison-found-late) after that. Another session, told to
+work from the same two things before it opened the code, rebuilt the correction. It got the same errors to within 0.01 points, the
+same counts of better and worse grids, and the same two operators that seem to file late.
+
+Both sessions questioned the wording of findings, and the README and website were corrected. The second one pointed out that the
+operators' lead in headroom rests on three grids, which the results now say. Neither could check the arms that need data from
+before 2023, nor the bootstrap intervals.
 
 ## Would the tests notice?
 
 `scripts/mutate.py` plants one plausible bug at a time in a copy of the code, such as a lag shortened by a day or a margin cut
-in half, and checks that the named tests fail. All 36 are caught. An earlier round caught 25 of 26: no test checked that the
-average of the two forecasts used both of them. One does now.
+in half, and checks that the named tests fail. All 47 are caught. Three were not at first, and each showed which test was
+missing or too weak. For example, nothing checked that the average of the two forecasts used both of them.
+
+## Does the alarm work?
+
+Nobody watches the daily job, so its bad days were rehearsed on GitHub on 22 December 2026:
+
+| What was done | What happened |
+| --- | --- |
+| On a test branch, the forecast step was given less time than it needs | The run failed and opened [an issue](https://github.com/hemangopal06/slackwatt/issues/1) |
+| A last-chance run was started before any of the day's weather forecasts existed | The run failed and added a comment to the open issue |
+| An ordinary run was started at the same time of day | It reported that inputs were late, issued nothing and raised no alarm |
+| A run was started when that day's forecast was already out | It changed nothing |
+
+The time limit used to sit on the whole job. GitHub cancels a job that goes over its limit, and the step that raises the alarm
+with it, so the limit is now on the step.
 
 ## Speed
 
@@ -80,5 +100,8 @@ daily job:
 - So would one grid coming back after most of a year without data.
 
 Each now has a test, and `mutate.py` shows that the test fails without the fix.
+
+None of these reviews noticed the biggest mistake, an [unfair comparison](decisions.md#an-unfair-comparison-found-late) with the grid
+operators' forecasts. Following a single hour from the raw files to the published instruction did.
 
 These were in-project AI reviews. No outside person has reviewed this work.

@@ -69,11 +69,15 @@ def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
 
     s = live.score(book, demand)
     assert s.height == 24 * len(REGIONS)
+    # The made-up operators are 1% off, PJM too once its hour is right.
+    assert (s["operator_forecast"] / s["demand"] - 1).abs().max() == pytest.approx(0.01)
     out = tmp_path / "site"
     export.live(out, record, demand)
     page = json.loads((out / "live.json").read_text())
     assert page["scores"][0]["regions"] == len(REGIONS)
+    # Their error repeats every day. Without it they are perfect.
     assert page["scores"][0]["operator_mape"] == pytest.approx(1.0, abs=0.01)
+    assert page["scores"][0]["operator_unbiased_mape"] < 0.05
     assert len(page["issues"][0]["regions"]["PJM"]["demand"]) == 24
     assert page["issues"][0]["left_out"] == {"SRP": "faulty"}
     assert (out / "ledger/2024/2024-11-10.json").read_bytes() == ledger.files(record)[

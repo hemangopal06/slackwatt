@@ -7,7 +7,7 @@ type Mode = "hindsight" | "slackwatt" | "operator";
 
 const MODES: { id: Mode; label: string }[] = [
   { id: "slackwatt", label: "Slackwatt's forecast, a day ahead" },
-  { id: "operator", label: "The grid operator's own day-ahead forecast, at face value" },
+  { id: "operator", label: "The grid operator's own day-ahead forecast, as filed" },
   { id: "hindsight", label: "Perfect hindsight, as most studies assume" },
 ];
 

@@ -93,10 +93,14 @@ def backtest(model: str, years: str, threads: int = 8) -> None:
 @app.command()
 def design(out: Path = Path("results/design.csv")) -> None:
     """Compare candidate designs on 2021-2022, before the held-out years are looked at."""
-    from slackwatt.report import design as compare
+    from slackwatt import report
 
     out.parent.mkdir(exist_ok=True)
-    compare().write_csv(out, float_precision=4)
+    report.design().write_csv(out, float_precision=4)
+    report.design_operators().write_csv(out.with_stem(f"{out.stem}_operators"), float_precision=4)
+    pretrained = report.zero_shot(2022, 2022, averaged=True)
+    if pretrained.height:
+        pretrained.write_csv(out.with_stem(f"{out.stem}_zero_shot"), float_precision=4)
 
 
 @app.command()

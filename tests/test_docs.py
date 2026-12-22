@@ -47,38 +47,45 @@ def test_readme_matches_the_study() -> None:
 def test_findings_quote_the_study() -> None:
     """The conclusions are written by hand. The numbers in them have to be the study's."""
     s = json.loads(STUDY.read_text(encoding="utf-8"))
-    arm, gain, acc, both = s["arms"], s["gain"], s["accuracy"], s["combination"]
+    arm, acc, gain, both = s["arms"], s["accuracy"], s["gain"]["model"], s["gain"]["combined"]
     general, ours = s["zero_shot"][0]["mape"], s["zero_shot"][-1]["mape"]
     kept = [y for y in s["years"] if y["arm"] == "model_margin"]
     first, last = kept[0], kept[-1]
     newest = s["records"][str(last["year"])]
     sens = pl.read_csv(ROOT / "results/sensitivity.csv")
+    trial = pl.read_csv(ROOT / "results/design_zero_shot.csv")["mape"]
+    rest = s["timely"]["gain"]["model"]
 
     def under(arm: str, **terms: float | str) -> float:
         rows = sens.filter(pl.col("arm") == arm, **terms)
         return float(rows["share"].item())
 
     known = under("model_margin", limit="record so far")
-    strict = [under(a, v=1e-4) for a in ("operator_margin", "model_margin")]
     plain = next(y for y in s["years"] if (y["arm"], y["year"]) == ("model_point", last["year"]))
     text = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
     for claim in (
         f"allows {arm['hindsight']['gw']:.0f} GW of flexible load on average",
         f"a day-ahead forecast leaves {arm['model_margin']['gw']:.0f}.",
         f"instead of the record of the whole period, {known:.0%} survives.",
-        f"keep more: {strict[0]:.0%} against {strict[1]:.0%}.",
         f"from {first['share']:.0%} in {first['year']} to {last['share']:.0%} in {last['year']}",
         f"{last['year']} set {newest} of the {sum(s['records'].values())} seasonal",
         f"the plain median forecast kept {plain['share']:.0%}.",
-        f"by more than chance on {acc['better']} grids, and higher on {acc['worse']}.",
-        f"and it is {both['model_better']} and {both['model_worse']}.",
-        f"The {gain['gw']:.1f} GW it gained",
-        f"(95% interval {gain['lo']:.1f} to {gain['hi']:.1f})",
-        f"on {both['combined_better']} of 22 grids, and higher on {both['combined_worse']}.",
+        f"more than chance on {acc['filed_better']} grids, and a lower one on "
+        f"{acc['filed_worse']}.",
+        f"Then theirs is lower on {acc['unbiased_worse']} grids and higher on "
+        f"{acc['unbiased_better']}.",
+        f"room for {-gain['gw']:.1f} GW more than Slackwatt does",
+        f"beyond chance (95% interval {-gain['hi']:.1f} to {-gain['lo']:.1f})",
+        f"the lead is {-rest['gw']:.1f} GW and could be chance "
+        f"({-rest['hi']:.1f} to {-rest['lo']:.1f})",
+        f"on {acc['average_better']} of 22 grids, and a higher one on {acc['average_worse']}.",
+        f"The {both['gw']:.1f} GW it adds could be chance "
+        f"(95% interval {both['lo']:.1f} to {both['hi']:.1f})",
         f"had {general:.1f}% average error. Slackwatt had {ours:.1f}% on the same days.",
         f"in {arm['model_margin']['commit_hours_over']:.0f} hours a year",
         f"gave up {arm['model_margin']['commit_curtailed']:.1%} of its energy",
         f"The terms allow {s['v'] * 8766:.1f} hours over the limit a year and {s['rho']:.1%} of",
+        f"Adding Chronos-2 cut the error from {trial[-2]:.2f}% to {trial[-1]:.2f}% on",
     ):
         assert claim in text, claim
 

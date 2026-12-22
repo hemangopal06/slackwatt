@@ -28,12 +28,12 @@ built only from public data does better than the forecasts grid operators alread
 | The load steps aside based on | Largest load, GW | Of hindsight | Load set in advance, GW | Hours over the limit a year | Energy given up |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Perfect hindsight | 98.9 | 100% | 123.9 | 0.0 | 1.2% |
-| Operator forecast, as is | 46.1 | 47% | 63.7 | 32.7 | 0.3% |
-| Operator forecast, with a tuned margin | 49.2 | 50% | 85.7 | 28.0 | 1.3% |
+| Operator forecast, as filed | 47.1 | 48% | 63.7 | 32.6 | 0.3% |
+| Operator forecast, corrected, with a tuned margin | 54.4 | 55% | 89.5 | 21.4 | 1.3% |
 | Slackwatt median, as is | 44.7 | 45% | 58.9 | 32.2 | 0.2% |
-| Slackwatt median, with the same tuned margin | 49.7 | 50% | 81.0 | 19.3 | 1.2% |
+| Slackwatt median, with a tuned margin | 49.7 | 50% | 81.0 | 19.3 | 1.2% |
 | Slackwatt, with its own hourly margin | 51.4 | 52% | 82.0 | 19.2 | 1.2% |
-| Operator and Slackwatt averaged, with a tuned margin | 50.7 | 51% | 84.8 | 21.9 | 1.3% |
+| Both forecasts averaged, with a tuned margin | 55.1 | 56% | 87.1 | 18.9 | 1.3% |
 <!-- results:end -->
 
 The first two columns give the largest load that would have met the terms. The last three fix the load in advance, from earlier
@@ -44,12 +44,14 @@ years only. The terms allow 8.8 hours over the limit a year and 0.5% of the ener
 - **The share fell every year,** from 62% in 2023 to 24% in 2026. Part of that is built in: 2026 set 27 of the 44 seasonal
   records (two per grid), so its tightest hours sit right at the limit. Margins tuned on earlier years then cost more than they
   saved: the plain median forecast kept 41%. Four years are too few to call it a trend.
-- **A more accurate forecast bought little extra room.** Slackwatt's error is lower than the operators' published forecasts by
-  more than chance on 11 grids, and higher on 4. Correct the operators' steady bias, which they could do themselves, and it is 8
-  and 6. The 2.1 GW it gained could be chance (95% interval -1.7 to 4.6). Allow only one hour a year over the limit, and the
-  operators' forecasts keep more: 32% against 28%.
-- **The two forecasts are better together.** After removing steady bias from both, their average has lower error than the
-  operator's own by more than chance on 18 of 22 grids, and higher on 3.
+- **Grid operators forecast better than it first looks.** As filed, their forecasts have a higher error than Slackwatt's by more
+  than chance on 11 grids, and a lower one on 4. But much of that error repeats at the same hour every day, so an operator can
+  remove it with its own past data. Then theirs is lower on 12 grids and higher on 4. It leaves room for 3.1 GW more than Slackwatt
+  does, only just beyond chance (95% interval 0.0 to 6.2). Without two operators that [seem to file late](docs/methods.md#limits),
+  the lead is 1.3 GW and could be chance (-1.9 to 4.3). My first version of this comparison was
+  [unfair to the operators](docs/decisions.md#an-unfair-comparison-found-late).
+- **Averaging both forecasts is the most accurate.** The average has a lower error than the operators' corrected forecasts by more than
+  chance on 15 of 22 grids, and a higher one on 5. The 0.7 GW it adds could be chance (95% interval -1.5 to 1.9).
 - **Fitting a model still pays.** [Chronos-2](https://huggingface.co/amazon/chronos-2), a general pretrained model given the same
   history and weather, had 3.8% average error. Slackwatt had 3.0% on the same days.
 - **Past years flatter the next one.** On the average grid, a load sized on earlier years went over the limit in 19 hours a year
@@ -93,7 +95,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 96 tests, no downloads needed
+uv run pytest -n auto                 # 104 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -114,8 +116,8 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
 - **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests cover desktop, phone, accessibility
   and a tampered ledger.
-- **By breaking it.** A script plants 36 plausible bugs, one at a time. Each one makes a test fail.
-- **For honest numbers.** A test fails if a figure in this README is not the one the study produced.
+- **By breaking it.** A script plants 47 plausible bugs, one at a time. Each one makes a test fail.
+- **For honest numbers.** A test fails if the findings above do not match the output of the study.
 - **From outside.** [`recheck.py`](scripts/recheck.py) recomputes the headline numbers from the published data without using any
   of the project's code.
 
@@ -138,6 +140,21 @@ Peak demand is one constraint of many. Local lines, spare generation, reserves a
 connect, and none are modeled here. The loads are hypothetical, and a total adds up 22 separate answers, not one load
 connected everywhere at once. No grid operator is involved, and nothing here is operational advice. [methods.md](docs/methods.md#limits) lists the rest.
 
+## What comes next
+
+The test years are used up, so each of these will be judged on the live record.
+
+- **Observed holidays.** The [two worst days](docs/results.md#its-worst-days) since 2021 were Mondays that stood in for a
+  Sunday holiday. The calendar knows only the holiday's own date.
+- **Loads sized on recent years.** Each test year was tighter than the one before, so a load sized on all earlier years
+  comes out too large.
+- **The operators' forecasts in the average.** That is where the accuracy is, if they are public early enough each day. When I
+  [checked once](docs/methods.md#limits), they were not.
+- **A pretrained model in the average.** Adding Chronos-2 cut the error from 2.95% to 2.87% on
+  [every fifth day of 2022](docs/decisions.md#model-choices-from-the-design-years).
+- **Updates during the day,** as new demand and weather arrive.
+- **More weather stations in large regions.** Six stand for all of MISO, from Minnesota to Louisiana.
+
 ## Layout
 
 | Path | What is there |
@@ -151,8 +168,9 @@ connected everywhere at once. No grid operator is involved, and nothing here is 
 ## How it was made
 
 I built this with [Claude Code](https://claude.com/claude-code), Anthropic's coding agent (Claude Opus 5.6). It wrote most of the
-code and text and ran the experiments under rules fixed before the results were known. Separate Claude sessions
-reviewed it and [recomputed the results](docs/testing.md#does-someone-else-get-the-same-numbers). No outside expert has.
+code and text and ran the experiments under rules fixed before the results were known, with
+[one exception](docs/decisions.md#an-unfair-comparison-found-late). Separate Claude sessions reviewed it and
+[recomputed the results](docs/testing.md#does-someone-else-get-the-same-numbers). No outside expert has.
 
 Demand data: US Energy Information Administration. Weather forecasts: National Weather Service, archived by the
 [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/). Code: [MIT](LICENSE).

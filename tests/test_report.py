@@ -53,6 +53,13 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
             out = lake / "forecasts" / model
             out.mkdir(parents=True, exist_ok=True)
             df.filter(pl.col("day").dt.year() == y).write_parquet(out / f"{y}.parquet")
+    # The pretrained model forecasts only every fifth day.
+    (lake / "zero_shot").mkdir()
+    pretrained = x["demand"].to_numpy() * (1 + rng.normal(0, 0.02, x.height))
+    df = x.select(KEYS).with_columns(pl.Series(c, pretrained, pl.Float32) for c in QCOLS)
+    df = df.filter(pl.col("day").dt.ordinal_day() % 5 == 0).sample(fraction=1, shuffle=True, seed=1)
+    for y in (2022, 2023):
+        df.filter(pl.col("day").dt.year() == y).write_parquet(lake / f"zero_shot/{y}.parquet")
     (root / "README.md").write_text(f"top\n{report.START}\nold\n{report.END}\nbottom\n")
     with pytest.MonkeyPatch.context() as m:
         m.chdir(root)
@@ -67,15 +74,40 @@ def test_the_ranking_the_data_was_built_with(site: Path) -> None:
     assert errors[report.NAMES["ensemble"]] < errors[report.NAMES["boosted"]]
     assert errors[report.NAMES["boosted"]] < errors[report.NAMES["no_weather"]]
     assert report.NAMES["no_operator"] not in errors  # never run on the held-out years
-    # The made-up operator is always exactly 1% high, so calibration makes it perfect.
-    assert s["accuracy"]["operator_mape"] == pytest.approx(1.0, abs=0.01)
-    assert s["accuracy"]["better"] == 0
-    assert s["accuracy"]["worse"] == len(REGIONS)
-    assert s["arms"]["operator_margin"]["share"] > s["arms"]["model_margin"]["share"]
+    # The made-up operator is 1% off, always in the same direction at the same hour. Without
+    # that it is perfect.
+    acc = s["accuracy"]
+    assert acc["operator_mape"] == pytest.approx(1.0, abs=0.01)
+    assert acc["unbiased_mape"] < 0.05
+    assert (acc["filed_better"], acc["filed_worse"]) == (0, len(REGIONS))
+    assert (acc["unbiased_better"], acc["unbiased_worse"]) == (0, len(REGIONS))
     # Averaging our forecast with a perfect one leaves half of our error.
-    both = s["combination"]
-    assert both["operator_mape"] < 0.05
-    assert both["combined_mape"] == pytest.approx(both["model_mape"] / 2, rel=0.1)
+    assert acc["average_mape"] == pytest.approx(acc["mape"] / 2, rel=0.1)
+    assert acc["average_better"] == 0
+    share = {name: arm["share"] for name, arm in s["arms"].items()}
+    assert share["operator_margin"] > 0.97 > share["combined_margin"] > share["model_margin"]
+
+
+def test_operators_that_share_no_miss_are_set_aside(site: Path) -> None:
+    """A forecast without error shares none of our misses, so here that is every operator."""
+    s = json.loads((site / "site/study.json").read_text())
+    assert s["timely"]["left_out"] == sorted(REGIONS)
+    assert s["timely"]["unbiased_worse"] == 0 < s["accuracy"]["unbiased_worse"]
+    assert s["timely"]["gain"]["model"]["gw"] == 0 > s["gain"]["model"]["gw"]
+
+
+def test_the_pretrained_model_is_compared_on_its_own_days(
+    site: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tested = pl.read_csv(site / "results/zero_shot.csv")
+    days = pl.date_range(datetime(2023, 1, 1), datetime(2023, 2, 19), eager=True)
+    sampled = int((days.dt.ordinal_day() % 5 == 0).sum())
+    assert set(tested["region_days"]) == {sampled * len(REGIONS)}  # the design year stays out
+    assert "All three averaged" not in tested["model"].to_list()
+    monkeypatch.setenv("SLACKWATT_DATA", str(site / "data"))
+    error = dict(report.zero_shot(2022, 2022, averaged=True).select("model", "mape").iter_rows())
+    # Three unrelated errors of the same size partly cancel, more than two of them do.
+    assert error["All three averaged"] < 0.9 * error[report.NAMES["ensemble"]]
 
 
 def test_files_the_site_and_the_docs_need(site: Path) -> None:
@@ -104,7 +136,10 @@ def test_worst_days_ignore_one_faulty_region() -> None:
     days = pl.date_range(datetime(2023, 1, 1), datetime(2023, 1, 5), eager=True)
     grids = pl.DataFrame({"ba": ["A", *list(REGIONS)[:14]]})
     df = grids.join(pl.DataFrame({"day": days}), how="cross").with_columns(
-        demand=pl.lit(100.0), level=pl.lit(100.0), operator_forecast=pl.lit(101.0)
+        demand=pl.lit(100.0),
+        level=pl.lit(100.0),
+        operator_forecast=pl.lit(70.0),
+        operator_unbiased=pl.lit(101.0),
     )
     storm, meter = pl.col("day") == days[3], (pl.col("ba") == "A") & (pl.col("day") == days[1])
     miss = pl.when(meter).then(200.0).when(storm).then(85.0).otherwise(98.0)

@@ -77,19 +77,29 @@ which demand is not, so coverage is measured and reported, not assumed.
 ## From forecast to instruction
 
 The load is told $m_t = C_t - (\hat y_{50,t} + \lambda\, s_t)$. $s_t$ is the gap between the
-median and the 95% quantile. Operators publish a single number, so theirs is run through the same rolling
-calibration first. That corrects any steady bias and learns a 95% quantile from past misses. The arms then differ in
-one thing at a time:
+median and the 95% quantile.
+
+Operators publish a single number, and many are off by about the same share at the same hour every day. So theirs is
+prepared in two steps ([`operators.py`](../src/slackwatt/operators.py)):
+
+1. **Remove the steady error.** The forecast for day $T$ is multiplied by the median of demand divided by forecast at the
+   same clock hour, over the 28 days that end with the last known day, $T-2$ or earlier. At least 14 of them must have both
+   numbers, and ratios outside 1/3 to 3 are ignored. PJM's forecast is first moved one hour later, because it is
+   [filed an hour early](data.md#what-operators-file).
+2. **Give it a range.** The same rolling calibration as ours learns a 95% quantile from its past misses.
+
+The arms then differ in one thing at a time:
 
 | Arm | Forecast | Margin scaled by |
 | --- | --- | --- |
-| `operator_margin` | The operator's | Its error record over the past year |
+| `operator_margin` | The operator's, corrected | Its error record over the past year |
 | `model_flat` | Slackwatt's median | Its error record over the past year |
 | `model_margin` | Slackwatt's median | How unsure the model is about that hour |
 | `combined_margin` | The average of the two | Its error record over the past year |
 
-The first two show what a better forecast is worth. The second and third show what an hourly uncertainty estimate is worth.
-The first and last show what an operator would gain by adding this forecast to its own.
+The first two show whose forecast is worth more. The second and third show what an hourly uncertainty estimate is worth.
+The first and last show what an operator would gain by adding this forecast to its own. Two more arms, `operator_point` and
+`model_point`, act on each forecast as published, with no correction or margin.
 
 $\lambda$ is chosen on earlier years as the value that gives the most headroom while meeting both terms, with the
 finite-sample correction from conformal risk control, $(n R + 1)/(n+1) \le v$
@@ -102,17 +112,21 @@ the correction is too small to be a guarantee. The breach rate that followed is 
   January 2018. The first forecast year is 2020, which only supplies calibration history.
 - **Design years and test years.** Choices were made on 2021 and 2022 and recorded in [decisions.md](decisions.md).
   2023 to 2026 were then scored. The cleaning rules are an exception: they were written while looking for reporting
-  errors in the whole record, test years included, though never at a forecast's score.
+  errors in the whole record, test years included, though never at a forecast's score. The correction of the operators'
+  forecasts is another. It was chosen on 2021 and 2022, but only after the test years had been scored.
+  [decisions.md](decisions.md#an-unfair-comparison-found-late) shows the results before and after it.
 - **Two measures of headroom.** *Headroom* is the largest load that would have met the terms in the test year, with
   $\lambda$ already fixed. *Commitment* also fixes the load beforehand, then reports how often the limit was broken and how
   much energy was given up. The second is what a real contract would feel like. For each test year, both $\lambda$ and the committed
   load come from all earlier years. The live forecast uses every year so far, so its terms differ from any row in the results.
-- **Uncertainty.** The gain over operators is resampled by whole weeks, the same weeks in every region, because
-  weather is shared. Forecast errors are compared region by region with a Diebold-Mariano test on daily mean absolute errors
-  in MW, with Newey-West variance over seven lags. "Better" and "worse" counts are regions where that test exceeds 1.96. With
-  squared errors, which weigh the largest misses more, the count against the published forecasts is 11 to 7 instead of 11 to 4.
+- **Uncertainty.** The difference in headroom from the operators is resampled by whole weeks, the same weeks in every region,
+  because weather is shared. Forecast errors are compared region by region with a Diebold-Mariano test on daily mean absolute
+  errors in MW, with Newey-West variance over seven lags. "Better" and "worse" counts are regions where that test exceeds 1.96.
+  With squared errors, which weigh the largest misses more, Slackwatt is better on 4 regions and worse on 9 against the
+  corrected forecasts, instead of 4 and 12.
 - **Fair comparison.** Every arm is scored on the same hours. Hours where the operator's forecast is missing or a
-  placeholder (outside 0.3 to 3 times recent demand) are dropped for all arms.
+  placeholder (outside 0.3 to 3 times recent demand) are dropped for all arms. Slackwatt goes without the hourly correction,
+  because on the design years it did not help.
 
 ## Limits
 
@@ -121,8 +135,12 @@ the correction is too small to be a guarantee. The breach rate that followed is 
 - Loads are hypothetical and added to one region at a time. A total in GW adds up 22 separate answers. It is not a load that
   could be connected everywhere at once.
 - The historical demand has been revised since it was first published. The live forecast sees the first version.
-- The operator forecasts are those filed with EIA. Operators may hold better ones. Theirs are issued at times we do
-  not know, so they may have seen later information than ours.
+- The operator forecasts are those filed with EIA. Operators may hold better ones. We do not know when they are issued, so
+  they may have seen later information than ours. Two look as if they had. If both forecasts were made the day before, the same
+  weather would surprise both. So take the tenth of days when Slackwatt's average error over the day was largest. 20 operators were off in
+  the same direction, by at least a quarter as much. Southern Company was off by a tenth as much, and ISO New England not at all.
+  Without those two, the count against the corrected forecasts is 4 to 10, and the operators' lead in headroom is small enough
+  to be chance ([results.md](results.md#headroom-by-arm)).
 - The operators' forecasts may not be public in time to use. EIA's bulk file, checked once at 01:36 UTC on 22 December 2026,
   held them only through the end of 21 December, eight hours after our forecast for the 22nd was due. EIA's other feeds were
   not checked. Read the arms that use them as what an operator could do.

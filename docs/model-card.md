@@ -24,23 +24,24 @@
 
 On 2023 to 2026, forecast by models trained only on earlier years:
 
-| | Slackwatt | The operators' published forecasts |
-| --- | ---: | ---: |
-| Mean absolute percentage error, median region | 2.76% | 3.55% |
-| Same, mean over regions | 3.06% | 4.93% |
-| Same, mean over regions, steady bias removed | 3.06% | 3.50% |
-| Regions where the error is lower by more than chance | 11 of 22 | 4 of 22 |
-| Same, steady bias removed | 8 of 22 | 6 of 22 |
-| Outcomes inside the 90% range (target 90%) | 89.8% | not published |
+| | Slackwatt | Operators, as filed | Operators, corrected | Average of Slackwatt and corrected |
+| --- | ---: | ---: | ---: | ---: |
+| Mean absolute percentage error, median region | 2.76% | 3.40% | 2.79% | 2.51% |
+| Same, mean over regions | 3.06% | 4.88% | 2.78% | 2.58% |
+| Regions where Slackwatt is better by more than chance | | 11 of 22 | 4 of 22 | |
+| Regions where Slackwatt is worse by more than chance | | 4 of 22 | 12 of 22 | |
+| Outcomes inside the 90% range (target 90%) | 89.8% | not published | not published | |
 
-[results.md](results.md) has every region and year.
+"Corrected" means without the error that repeats at the same hour every day. [methods.md](methods.md#from-forecast-to-instruction)
+explains how. If you can get your operator's own forecast in time, use it, or the average of both. [results.md](results.md) has every
+region and year.
 
 ## Where it goes wrong
 
 - **Extreme peaks.** The highest hours of a year are usually under-forecast. Hours picked because demand turned out high will
   always look that way to some degree, but the calibration tables show how much.
 - **Rare storms.** In Winter Storm Elliott, on 24 December 2022, half the regions had an hour forecast more than 10% too low. The
-  operators did somewhat better. A storm is when a forecast matters most.
+  operators' corrected forecasts missed by that much in four. A storm is when a forecast matters most.
 - **Holidays observed on another day.** The calendar knows only a holiday's own date. The two worst days since 2021 were 5 July 2021
   and 26 December 2022, both Mondays standing in for a Sunday holiday. [results.md](results.md#its-worst-days) lists the worst ten.
 - **Large regions.** Six weather stations stand for all of MISO, from Minnesota to Louisiana, and four for SPP.

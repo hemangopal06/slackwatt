@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -56,19 +55,40 @@ def test_arms_rank_as_they_must() -> None:
     assert load["model_margin"] > load["model_point"]
 
 
-def test_averaging_two_forecasts_helps_when_their_errors_differ() -> None:
-    d = region(0.02)
-    miss = np.random.default_rng(3).normal(0, 0.03, len(d.demand))  # unrelated to the model's
-    operator = Trigger(d.demand * (1 + miss), d.operator.scale)
-    both = Trigger((operator.center + d.flat.center) / 2, d.operator.scale)
-    row = study.combination([replace(d, operator=operator, combined=both)], [2023]).row(
-        0, named=True
+def test_who_is_ahead_depends_on_the_right_comparison() -> None:
+    """An operator that files 10% too low, and is otherwise better than we are."""
+    df = hourly(120)
+    rng = np.random.default_rng(3)
+    ours, theirs = (rng.normal(1, size, df.height) for size in (0.03, 0.02))
+    df = df.with_columns(
+        *(pl.Series(c, df["demand"] * ours) for c in study.QCOLS),
+        operator_forecast=pl.Series(0.9 * df["demand"] * theirs),
+        operator_unbiased=pl.Series(df["demand"] * theirs),
     )
-    assert row["combined_mape"] < min(row["operator_mape"], row["model_mape"])
-    assert row["dm_combined"] < -1.96
+    row = study.against_operators(df).row(0, named=True)
+    assert row["mape"] < row["operator_mape"]
+    assert row["dm_filed"] < -1.96
+    assert row["unbiased_mape"] < row["mape"]
+    assert row["dm_unbiased"] > 1.96
+    # The two miss at different times, so their average beats either.
+    assert row["average_mape"] < row["unbiased_mape"]
+    assert row["dm_average"] < -1.96
     # Averaging a forecast with itself changes nothing, and must not look like a gain.
-    same = study.combination([replace(d, operator=operator, combined=operator)], [2023])
-    assert same["dm_combined"][0] == 0
+    same = study.against_operators(df.with_columns(operator_unbiased="q50"))
+    assert same["dm_average"][0] == 0
+
+
+def test_a_forecast_made_later_shares_none_of_our_misses() -> None:
+    df = hourly(400)
+    rng = np.random.default_rng(4)
+    weather, own = (1 + np.repeat(rng.normal(0, 0.03, 400), 24) for _ in range(2))
+    df = df.with_columns(
+        *(pl.Series(c, df["demand"] * weather) for c in study.QCOLS),
+        operator_unbiased=pl.Series(df["demand"] * (1 + (weather - 1) / 2)),
+    )
+    assert study.against_operators(df)["shared_miss"][0] == pytest.approx(50)
+    later = df.with_columns(operator_unbiased=pl.Series(df["demand"] * own))
+    assert abs(study.against_operators(later)["shared_miss"][0]) < 20
 
 
 def test_a_perfect_forecast_recovers_hindsight() -> None:
@@ -105,13 +125,38 @@ def test_judging_under_another_limit() -> None:
     assert b == pytest.approx(a + 100, abs=60)
 
 
-def test_bootstrap_interval_covers_a_real_gain_and_not_zero() -> None:
+def test_bootstrap_intervals_cover_a_real_gain_and_not_zero() -> None:
     d = region(0.03)
     rows = study.run([d], [2023])
     load = dict(rows.select("arm", "load").iter_rows())
-    b = study.bootstrap_gain([d], rows, [2023], reps=60)
-    assert 0 < b["lo"] < b["hi"]
-    assert b["lo"] * 1e3 - 25 < load["model_margin"] - load["operator_margin"] < b["hi"] * 1e3 + 25
+    draws = study.bootstrap_gain([d], rows, [2023], reps=60)
+    gains = study.gain(rows, draws)
+    for arm in ("model", "combined"):
+        b = gains[arm]
+        assert 0 < b["lo"] < b["hi"]
+        assert b["gw"] * 1e3 == pytest.approx(load[f"{arm}_margin"] - load["operator_margin"])
+        assert b["lo"] - 0.025 < b["gw"] < b["hi"] + 0.025
+    assert gains["model"] != gains["combined"]
+
+
+def test_a_gain_can_leave_regions_out() -> None:
+    names = ("operator_margin", "model_margin", "combined_margin")
+    rows = pl.DataFrame(
+        [
+            {"ba": ba, "year": year, "arm": arm, "load": load + year - 2023}
+            for ba, loads in (("A", (1000.0, 1500.0, 1700.0)), ("B", (3000.0, 2000.0, 3100.0)))
+            for year in (2023, 2024)
+            for arm, load in zip(names, loads, strict=True)
+        ]
+    )
+    draws = {"A": np.array([[0.4, 0.6], [0.6, 0.8]]), "B": np.array([[-1.1, 0.0], [-0.9, 0.2]])}
+    both, rest = study.gain(rows, draws), study.gain(rows, draws, ["B"])
+    assert both["model"]["gw"] == pytest.approx(-0.5)
+    assert both["combined"]["gw"] == pytest.approx(0.8)
+    assert rest["model"]["gw"] == pytest.approx(0.5)
+    # Draws are added up region by region: the same weeks were drawn for all of them.
+    assert (both["model"]["lo"], both["model"]["hi"]) == pytest.approx((-0.69, -0.31), abs=0.01)
+    assert (rest["model"]["lo"], rest["model"]["hi"]) == pytest.approx((0.405, 0.595))
 
 
 def hourly(days: int) -> pl.DataFrame:
@@ -123,7 +168,10 @@ def hourly(days: int) -> pl.DataFrame:
         {"valid": valid, "demand": demand, "operator_forecast": 1.1 * demand, "level": 1000.0}
         | {c: demand for c in study.QCOLS}
     ).with_columns(
-        pl.lit("PJM").alias("ba"), pl.col("valid").dt.date().alias("day"), calibrated=True
+        pl.lit("PJM").alias("ba"),
+        pl.col("valid").dt.date().alias("day"),
+        pl.col("valid").dt.hour().alias("hour"),
+        calibrated=True,
     )
 
 
@@ -133,7 +181,7 @@ def test_operators_get_their_bias_corrected() -> None:
     assert (d["q50"] / d["demand"] - 1).abs().max() < 0.005
 
 
-def test_placeholders_do_not_touch_an_operators_margin() -> None:
+def test_placeholders_are_dropped_and_do_not_touch_an_operators_margin() -> None:
     df = hourly(120)
     broken = df.with_columns(
         pl.when(pl.col("valid").dt.day() == 7)
@@ -144,6 +192,7 @@ def test_placeholders_do_not_touch_an_operators_margin() -> None:
     lim = {"PJM": (1100.0, 1100.0)}
     (a,), (b,) = study.prepare(df, lim), study.prepare(broken, lim)
     assert len(b.demand) < len(a.demand)
+    assert b.operator.center.max() < 2 * a.operator.center.max()
     assert b.operator.scale.max() < 2 * a.operator.scale.max()
 
 

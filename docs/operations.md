@@ -21,7 +21,8 @@ uv run slackwatt backtest boosted 2020,2021,2022,2023,2024,2025,2026
 uv run slackwatt backtest neural  2020,2021,2022,2023,2024,2025,2026
 uv run slackwatt backtest vanilla 2020,2021,2022,2023,2024,2025,2026      # and no_weather
 uv run slackwatt backtest no_operator 2020,2021,2022
-uv run slackwatt design                               # 2021-2022 only: results/design.csv
+uv run scripts/zero_shot.py 2022,2023,2024,2025,2026  # optional, half an hour: the pretrained yardstick
+uv run slackwatt design                               # 2021-2022 only: results/design*.csv
 uv run slackwatt study                                # results/, docs/results.md, website data
 uv run slackwatt train                                # bundle/
 ```

@@ -182,7 +182,7 @@ def _weather_features(hours: pl.DataFrame, paths: pl.DataFrame) -> pl.DataFrame:
         pl.col("tmp").max().over(key).alias("tmp_day_max"),
         pl.col("tmp").min().over(key).alias("tmp_day_min"),
     )
-    clock = _by_clock_hour(_local(recent.select("ba", "valid", "_tmp")))
+    clock = _by_clock_hour(with_local_time(recent.select("ba", "valid", "_tmp")))
     for n in (2, 7):
         out = _join_days_ago(out, clock, "_tmp", n, f"tmp_lag_{n}d").with_columns(
             (pl.col("tmp") - pl.col(f"tmp_lag_{n}d")).alias(f"tmp_vs_{n}d")
@@ -190,7 +190,7 @@ def _weather_features(hours: pl.DataFrame, paths: pl.DataFrame) -> pl.DataFrame:
     return out
 
 
-def _local(df: pl.DataFrame) -> pl.DataFrame:
+def with_local_time(df: pl.DataFrame) -> pl.DataFrame:
     """Add `day` and `hour`, each region's own calendar date and clock hour."""
     parts = []
     for r in REGIONS.values():
@@ -262,7 +262,7 @@ def build(demand: pl.DataFrame, paths: pl.DataFrame, start: date, end: date) -> 
     `demand` and `operator_forecast` for the target hour are attached for scoring. They are not
     in FEATURES and are null when the day has not happened yet.
     """
-    local = _local(demand.select("ba", "valid", "demand", "operator_forecast"))
+    local = with_local_time(demand.select("ba", "valid", "demand", "operator_forecast"))
     clock = _by_clock_hour(local)
     x = _weather_features(region_hours(start, end), paths)
     x = x.join(_daily(local), on=["ba", "day"], how="left").join(

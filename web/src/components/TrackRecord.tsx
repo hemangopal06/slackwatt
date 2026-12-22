@@ -68,6 +68,7 @@ export function TrackRecord({ live }: { live: Live }) {
           {s.length > 0 && (
             <p className="soft" style={{ marginBlock: "0.3rem 0.6rem" }}>
               Error on the median grid, and how often demand fell inside the 5–95% range. The target is 90%.
+              The operators' forecasts have their steady error at each hour of the day removed.
             </p>
           )}
           {s.length === 0 ? (
@@ -84,6 +85,7 @@ export function TrackRecord({ live }: { live: Live }) {
                     <th className="wide">Grids</th>
                     <th>Ours</th>
                     <th>Operators'</th>
+                    <th className="wide">As filed</th>
                     <th>In range</th>
                   </tr>
                 </thead>
@@ -105,6 +107,15 @@ export function TrackRecord({ live }: { live: Live }) {
                     <td>
                       <b>
                         {num(
+                          mean((d) => d.operator_unbiased_mape),
+                          1,
+                        )}
+                        %
+                      </b>
+                    </td>
+                    <td className="wide">
+                      <b>
+                        {num(
                           mean((d) => d.operator_mape),
                           1,
                         )}
@@ -120,7 +131,8 @@ export function TrackRecord({ live }: { live: Live }) {
                       <td>{shortDate(d.day).split(",")[0]}</td>
                       <td className="wide">{d.regions}</td>
                       <td>{num(d.mape, 1)}%</td>
-                      <td>{num(d.operator_mape, 1)}%</td>
+                      <td>{num(d.operator_unbiased_mape, 1)}%</td>
+                      <td className="wide">{num(d.operator_mape, 1)}%</td>
                       <td>{num(d.cover90)}%</td>
                     </tr>
                   ))}

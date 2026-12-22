@@ -4,9 +4,10 @@ Arms, all judged on the same hours and against the same limit:
 
   hindsight        curtail exactly what turned out to be needed (the published-study assumption)
   operator_point   trust the grid operator's own day-ahead forecast as it stands
-  operator_margin  the operator's forecast, calibrated on its own record, plus a safety margin
+  operator_margin  the operator's forecast without its steady error at each hour of the day,
+                   calibrated on its own record, plus a safety margin
   model_point      trust our median forecast as it stands
-  model_flat       our median put through exactly the operator_margin treatment
+  model_flat       our median, calibrated on its own record, plus a margin chosen the same way
   model_margin     our median plus a margin scaled by the model's own uncertainty that hour
   combined_margin  the average of the operator's median and ours, treated like operator_margin
 
@@ -23,6 +24,8 @@ Margins are always chosen on earlier years. Two questions are asked of each arm:
 
 from __future__ import annotations
 
+import math
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from typing import Any
@@ -35,6 +38,7 @@ from slackwatt.backtest import QCOLS, TEST_START
 from slackwatt.calibrate import calibrate
 from slackwatt.evaluate import diebold_mariano, scores, valid_operator
 from slackwatt.headroom import exceedance_rate, headroom, seasonal_limit
+from slackwatt.operators import unbias
 from slackwatt.policy import RHO, Trigger, V, choose_margin
 from slackwatt.regions import REGIONS
 
@@ -44,6 +48,9 @@ ARMS = (
     "hindsight", "operator_point", "operator_margin", "model_point", "model_flat", "model_margin",
     "combined_margin",
 )  # fmt: skip
+# With a `shared_miss` below this percentage, an operator's forecast does not look like one made the
+# day before. Set after seeing the values: two operators are at 10 or less, the rest at 26 or more.
+LATE = 20.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,12 +114,15 @@ def from_point(df: pl.DataFrame, column: str) -> pl.DataFrame:
 
 
 def prepare(forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> list[RegionData]:
-    """`forecasts` are calibrated. Placeholder operator values are dropped before anything else,
-    so they neither count against an operator nor inflate its margin."""
+    """`forecasts` are calibrated. Placeholder operator values are dropped first, so they neither
+    count against an operator nor inflate its margin. Then the operator's steady error at each hour
+    of the day is removed. Ours goes without that step because it did not help it: see
+    docs/decisions.md."""
     keys = ["ba", "valid"]
-    base = forecasts.filter(valid_operator()).sort("ba", "valid")
+    base = unbias(forecasts).filter(valid_operator()).drop_nulls("operator_unbiased")
+    base = base.sort("ba", "valid")
     for name, column in (
-        ("operator", "operator_forecast"),
+        ("operator", "operator_unbiased"),
         ("flat", "q50"),
         ("combined", "both"),  # last, because it averages the other two
     ):
@@ -226,8 +236,9 @@ def totals(rows: pl.DataFrame) -> dict[str, dict[str, float]]:
 
 def bootstrap_gain(
     data: list[RegionData], rows: pl.DataFrame, years: list[int], reps: int = 1000, seed: int = 5
-) -> dict[str, float]:
-    """95% interval for the extra headroom of model_margin over operator_margin, in GW.
+) -> dict[str, F64]:
+    """Per region, `reps` draws of the headroom in GW that model_margin (first column) and
+    combined_margin (second) add to operator_margin.
 
     Resamples whole weeks within each year, the same weeks in every region because weather is
     shared. Margins stay fixed, so this covers sampling noise, not the choice of margin.
@@ -239,62 +250,89 @@ def bootstrap_gain(
     def one(d: RegionData, y: int) -> F64:
         now = np.flatnonzero(d.year == y)
         members = [now[d.week[now] == w] for w in range(53)]
-        out = np.empty(reps)
+        out = np.empty((reps, 2))
         for r in range(reps):
             i = np.concatenate([members[w] for w in draws[y][r]])
             slack = d.limit[i] - d.demand[i]
-            got = []
-            for arm, t in (("model_margin", d.model), ("operator_margin", d.operator)):
-                up = t.center[i] + margin[d.code, y, arm] * t.scale[i]
-                got.append(headroom(slack, RHO, d.limit[i] - up, V, tol=1.0).load)
-            out[r] = got[0] - got[1]
+            got = {}
+            for name, t in (("operator", d.operator), ("model", d.model), ("combined", d.combined)):
+                up = t.center[i] + margin[d.code, y, f"{name}_margin"] * t.scale[i]
+                got[name] = headroom(slack, RHO, d.limit[i] - up, V, tol=1.0).load
+            out[r] = got["model"] - got["operator"], got["combined"] - got["operator"]
         return out
 
     with ThreadPoolExecutor() as pool:
-        jobs = [pool.submit(one, d, y) for d in data for y in years]
-        gain = sum(j.result() for j in jobs) / len(years) / 1e3
-    lo, hi = np.quantile(gain, [0.025, 0.975])
-    return {"lo": float(lo), "hi": float(hi), "reps": reps}
+        jobs = {d.code: [pool.submit(one, d, y) for y in years] for d in data}
+        return {c: np.mean([j.result() for j in by_year], 0) / 1e3 for c, by_year in jobs.items()}
+
+
+def gain(
+    rows: pl.DataFrame, draws: dict[str, F64], leave_out: Collection[str] = ()
+) -> dict[str, dict[str, float]]:
+    """What model_margin and combined_margin add to operator_margin in GW, with 95% intervals,
+    summed over the regions that are not in `leave_out`."""
+    kept = [c for c in draws if c not in leave_out]
+    mean = rows.filter(pl.col("ba").is_in(kept)).group_by("ba", "arm").agg(pl.col("load").mean())
+    gw = dict(mean.group_by("arm").agg(pl.col("load").sum() / 1e3).iter_rows())
+    total = sum((draws[c] for c in kept), np.zeros((1, 2)))
+    lo, hi = np.quantile(total, [0.025, 0.975], axis=0)
+    return {
+        name: {
+            "gw": gw.get(f"{name}_margin", 0.0) - gw.get("operator_margin", 0.0),
+            "lo": float(lo[k]),
+            "hi": float(hi[k]),
+            "reps": len(total),
+        }
+        for k, name in enumerate(("model", "combined"))
+    }
 
 
 def against_operators(df: pl.DataFrame) -> pl.DataFrame:
-    """Per region: whose median error is smaller, and is the gap larger than noise?"""
-    s = scores(df)
-    stats = []
-    for (code,), g in df.filter(pl.col("demand").is_not_null(), valid_operator()).group_by("ba"):
-        daily = (
-            g.group_by("day")
-            .agg(
-                (pl.col("q50") - pl.col("demand")).abs().mean().alias("a"),
-                (pl.col("operator_forecast") - pl.col("demand")).abs().mean().alias("b"),
-            )
-            .sort("day")
-        )
-        stats.append((code, diebold_mariano(daily["a"].to_numpy(), daily["b"].to_numpy())[1]))
-    t = pl.DataFrame(stats, schema={"ba": pl.String, "dm_t": pl.Float64}, orient="row")
-    return s.join(t, on="ba").sort("operator_mape", descending=True)
+    """Per region: whose forecast is closer to demand, and is the gap larger than noise?
 
+    Asked three times: ours against what the operator filed, ours against that without its steady
+    error, and the average of those two against the operator's alone. Negative favors the first.
 
-def combination(data: list[RegionData], years: list[int]) -> pl.DataFrame:
-    """Is ours, or the average of ours and the operator's, better than the operator's alone?
-
-    All three medians have had their steady bias removed by the same rolling calibration, so a
-    gain here is not just a correction the operator could have made by itself.
+    `shared_miss` checks that the operator's forecast was made the day before, as ours was. The same
+    weather would then surprise both. So take the tenth of days when ours was furthest off: by how
+    much, as a percentage of our miss, was theirs off in the same direction?
     """
-    out = []
-    for d in data:
-        now = np.isin(d.year, years)
-        days, at = np.unique(d.day[now], return_inverse=True)
-        row: dict[str, Any] = {"ba": d.code}
-        daily = {}
-        for name, t in (("operator", d.operator), ("model", d.flat), ("combined", d.combined)):
-            miss = np.abs(t.center[now] - d.demand[now])
-            row[f"{name}_mape"] = float(100 * np.mean(miss / d.demand[now]))
-            daily[name] = np.bincount(at, miss) / np.bincount(at)
-        row["dm_model"] = diebold_mariano(daily["model"], daily["operator"])[1]
-        row["dm_combined"] = diebold_mariano(daily["combined"], daily["operator"])[1]
-        out.append(row | {"days": len(days)})
-    return pl.DataFrame(out)
+    columns = {"ours": "q50", "filed": "operator_forecast", "unbiased": "operator_unbiased"}
+    rows = []
+    for (code,), g in df.filter(pl.col("demand").is_not_null(), valid_operator()).group_by("ba"):
+        miss = g.with_columns(
+            average=(pl.col("q50") + pl.col("operator_unbiased")) / 2,
+        ).select(
+            "day",
+            "demand",
+            *(
+                (pl.col(c) - pl.col("demand")).abs().alias(name)
+                for name, c in (columns | {"average": "average"}).items()
+            ),
+        )
+        daily = miss.group_by("day").agg(pl.exclude("demand").mean()).sort("day")
+        off = g.group_by("day").agg(
+            (pl.col(c) / pl.col("demand") - 1).mean() for c in ("q50", "operator_unbiased")
+        )
+        worst = off.top_k(math.ceil(off.height / 10), by=pl.col("q50").abs())
+        same_way = pl.col("operator_unbiased") * pl.col("q50").sign()
+        shared = worst.select(100 * same_way.sum() / pl.col("q50").abs().sum()).item()
+
+        def dm(a: str, b: str, daily: pl.DataFrame = daily) -> float:
+            return diebold_mariano(daily[a].to_numpy(), daily[b].to_numpy())[1]
+
+        rows.append(
+            {
+                "ba": code,
+                "unbiased_mape": 100 * (miss["unbiased"] / miss["demand"]).mean(),  # type: ignore[operator]
+                "average_mape": 100 * (miss["average"] / miss["demand"]).mean(),  # type: ignore[operator]
+                "dm_filed": dm("ours", "filed"),
+                "dm_unbiased": dm("ours", "unbiased"),
+                "dm_average": dm("average", "unbiased"),
+                "shared_miss": float(shared),
+            }
+        )
+    return scores(df).join(pl.DataFrame(rows), on="ba").sort("operator_mape", descending=True)
 
 
 def held_out(df: pl.DataFrame) -> pl.DataFrame:

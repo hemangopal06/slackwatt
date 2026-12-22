@@ -1,0 +1,6 @@
+model,mape,pinball_pct,cover90,above95,above99,median_mape,region_days
+"Chronos-2, pretrained, never fitted here",3.6191,0.8757,90.3383,4.4993,0.8015,3.4653,1606
+Boosted trees,3.0842,0.7518,84.4675,7.7802,2.4853,2.8702,1606
+Neural network,3.0489,0.7299,89.2815,5.3783,1.1578,2.8050,1606
+Trees and network averaged (deployed),2.9536,0.7092,88.6644,5.6349,1.3227,2.7080,1606
+All three averaged,2.8691,0.6888,92.8538,3.2497,0.5131,2.5847,1606

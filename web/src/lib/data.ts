@@ -32,7 +32,9 @@ export interface DayScore {
   day: string;
   regions: number;
   mape: number;
+  /** As filed, and without the steady error at each hour of the day. */
   operator_mape: number;
+  operator_unbiased_mape: number;
   cover90: number;
   hours: number;
   hours_over: number;
@@ -56,13 +58,16 @@ export interface ArmTotal {
 export interface RegionResult {
   ba: string;
   mape: number;
+  /** As filed, and without the steady error at each hour of the day. */
   operator_mape: number;
-  dm_t: number;
+  unbiased_mape: number;
   cover90: number;
   headroom: Record<string, number>;
   load: number;
   margin: number;
 }
+
+type Gain = Record<"model" | "combined", { gw: number; lo: number; hi: number }>;
 
 export interface Study {
   period: [string, string];
@@ -70,12 +75,27 @@ export interface Study {
   v: number;
   hours: number;
   arms: Record<string, ArmTotal>;
-  gain: { gw: number; lo: number; hi: number };
-  accuracy: { mape: number; operator_mape: number; better: number; worse: number; cover90: number };
+  /** What each adds to the operators' own corrected forecasts, with a 95% interval. */
+  gain: Gain;
+  /** The same without the operators whose forecasts do not look like the day before's. */
+  timely: { left_out: string[]; gain: Gain };
+  accuracy: {
+    mape: number;
+    operator_mape: number;
+    unbiased_mape: number;
+    average_mape: number;
+    cover90: number;
+    /** Grids where Slackwatt is better or worse by more than chance: as filed, then corrected. */
+    filed_better: number;
+    filed_worse: number;
+    unbiased_better: number;
+    unbiased_worse: number;
+    /** The same for the average of both forecasts against the corrected one. */
+    average_better: number;
+    average_worse: number;
+  };
   models: { name: string; mape: number; pinball: number }[];
   replication: { budget: number; ours: number; published: number }[];
-  /** After steady bias is removed from both forecasts. */
-  combination: { model_better: number; model_worse: number; combined_better: number };
   /** How many of the 44 seasonal records each year set. */
   records: Record<string, number>;
   years: { year: number; arm: string; gw: number; share: number }[];

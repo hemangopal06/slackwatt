@@ -8,8 +8,9 @@ const EXAMPLES = [
   {
     name: "Error by grid",
     sql: `select ba,
-       round(100 * avg(abs(q50 - demand) / demand), 2)      as our_error_pct,
-       round(100 * avg(abs(operator - demand) / demand), 2) as operator_error_pct,
+       round(100 * avg(abs(q50 - demand) / demand), 2)               as our_error_pct,
+       round(100 * avg(abs(operator_unbiased - demand) / demand), 2) as operator_error_pct,
+       round(100 * avg(abs(operator - demand) / demand), 2)          as operator_as_filed_pct,
        count(*) as hours
 from backtest
 where compared
@@ -58,7 +59,8 @@ export function Console() {
       <h3>Don't take my word for it: query the backtest</h3>
       <p className="soft" style={{ marginBlock: "0.4rem 1rem" }}>
         A real SQL database runs in this page. The table <code>backtest</code> holds every hourly forecast
-        from the test years next to what happened. The first query downloads the database, about 10 MB.
+        from the test years next to what happened. The first query downloads the database and its data, about
+        21 MB.
       </p>
       <div className="btns" style={{ marginBottom: "0.7rem" }}>
         {EXAMPLES.map((x) => (

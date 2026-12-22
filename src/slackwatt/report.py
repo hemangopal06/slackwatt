@@ -24,6 +24,7 @@ from slackwatt.headroom import headroom, seasonal_limit
 from slackwatt.live import Terms
 from slackwatt.models import Boosted, usable
 from slackwatt.neural import Neural
+from slackwatt.operators import line_up, unbias
 from slackwatt.policy import RHO, Trigger, V, choose_margin
 from slackwatt.regions import REGIONS
 
@@ -32,6 +33,7 @@ log = logging.getLogger(__name__)
 ENSEMBLE = ("boosted", "neural")
 # Norris, Profeta, Patino-Echeverri and Cowie-Haskell (2025), 22 regions, 2016-2024, in GW.
 PUBLISHED_GW = {0.0025: 76, 0.005: 98, 0.01: 126}
+WINDOWS = (28, 56, 91, 182, 365)  # days tried for the operators' correction
 NAMES = {
     "vanilla": "Hong's vanilla regression",
     "no_weather": "Boosted trees, weather removed",
@@ -48,7 +50,7 @@ def stored(model: str, first: int = FIRST_FOLD, last: int = 9999) -> pl.DataFram
         return average([stored(m, first, last) for m in ENSEMBLE])
     files = sorted((lake_dir() / "forecasts" / model).glob("*.parquet"))
     keep = [f for f in files if first <= int(f.stem) <= last]
-    return pl.concat([pl.read_parquet(f) for f in keep]).sort("ba", "valid")
+    return line_up(pl.concat([pl.read_parquet(f) for f in keep]).sort("ba", "valid"))
 
 
 def tested(model: str) -> bool:
@@ -67,21 +69,30 @@ def summary(df: pl.DataFrame) -> dict[str, float]:
     }
 
 
-def zero_shot() -> pl.DataFrame:
+def zero_shot(first: int, last: int, averaged: bool = False) -> pl.DataFrame:
     """All models on the days that scripts/zero_shot.py sampled, each as it came, uncalibrated.
+    With `averaged`, also the pretrained model averaged with both of ours.
 
     Empty when that script has not been run: it needs a large download the rest does not.
     """
     files = sorted((lake_dir() / "zero_shot").glob("*.parquet"))
+    files = [f for f in files if first <= int(f.stem) <= last]
     if not files:
         return pl.DataFrame()
-    z = pl.concat([pl.read_parquet(f) for f in files])
+    z = pl.concat([pl.read_parquet(f) for f in files]).sort("ba", "valid")
+    ours = {
+        m: stored(m, first, last).join(z.select("ba", "valid"), on=["ba", "valid"], how="semi")
+        for m in (*ENSEMBLE, "ensemble")
+    }
     rows = [{"model": "Chronos-2, pretrained, never fitted here"} | summary(z)]
-    for m in (*ENSEMBLE, "ensemble"):
-        same = stored(m, TEST_START).join(z.select("ba", "valid"), on=["ba", "valid"], how="semi")
-        rows.append({"model": NAMES[m]} | summary(same))
+    rows += [{"model": NAMES[m]} | summary(df) for m, df in ours.items()]
+    if averaged:
+        all_three = average([z, *(ours[m] for m in ENSEMBLE)])
+        rows.append({"model": "All three averaged"} | summary(all_three))
     days = z.select("ba", "day").unique().height
-    return pl.DataFrame(rows).with_columns(region_days=pl.lit(days))
+    # The operators' errors say nothing here, and the sampled days break up PJM's shifted hours.
+    table = pl.DataFrame(rows).drop("operator_mape", "median_operator_mape")
+    return table.with_columns(region_days=pl.lit(days))
 
 
 def design() -> pl.DataFrame:
@@ -102,6 +113,42 @@ def design() -> pl.DataFrame:
             rows.append({"model": model, "window": window} | summary(dev) | kept)
             log.info("%s", rows[-1])
     return pl.DataFrame(rows)
+
+
+def design_operators() -> pl.DataFrame:
+    """Which correction makes the operators' forecasts strongest on 2021 and 2022, whether ours
+    would gain from the same one, and what averaging the two gives. The average takes the operator's
+    forecast corrected and ours as it is. Mean absolute error in percent, averaged over regions."""
+    raw = stored("ensemble", FIRST_FOLD, 2022).filter(valid_operator())
+    ways = [("none", 0, False)]
+    ways += [(way, d, way == "by hour") for way in ("overall", "by hour") for d in WINDOWS]
+    rows = []
+    for way, days, hourly in ways:
+        df = raw.with_columns(operators="operator_forecast", slackwatt="q50")
+        if days:
+            df = unbias(raw, "operator_forecast", "operators", days, hourly)
+            df = unbias(df, "q50", "slackwatt", days, hourly)
+        df = df.with_columns(averaged=(pl.col("operators") + pl.col("q50")) / 2)
+        errors = [
+            (100 * (pl.col(c) / pl.col("demand") - 1).abs().mean()).alias(c)
+            for c in ("operators", "slackwatt", "averaged")
+        ]
+        dev = df.filter(pl.col("day").dt.year().is_in([2021, 2022]))
+        mean = dev.group_by("ba").agg(errors).drop("ba").mean().row(0, named=True)
+        rows.append({"correction": way, "days": days} | mean)
+    return pl.DataFrame(rows)
+
+
+def verdicts(region: pl.DataFrame) -> dict[str, int]:
+    """On how many grids the first forecast of each pair is better or worse by more than chance."""
+    return {
+        f"{pair}_{word}": int(hit.sum())
+        for pair in ("filed", "unbiased", "average")
+        for word, hit in (
+            ("better", region[f"dm_{pair}"] < -1.96),
+            ("worse", region[f"dm_{pair}"] > 1.96),
+        )
+    }
 
 
 def replicate(demand: pl.DataFrame) -> list[dict[str, float]]:
@@ -172,16 +219,16 @@ def worst_days(cal: pl.DataFrame, n: int = 10) -> pl.DataFrame:
         .group_by("day", "ba")
         .agg(
             error("q50").abs().mean().alias("mape"),
-            error("operator_forecast").abs().mean().alias("operator_mape"),
+            error("operator_unbiased").abs().mean().alias("unbiased_mape"),
             (error("q50").min() < -10).alias("far_low"),
-            (error("operator_forecast").min() < -10).alias("operator_far_low"),
+            (error("operator_unbiased").min() < -10).alias("unbiased_far_low"),
         )
     )
     return (
         one.group_by("day")
         .agg(
-            pl.col("mape", "operator_mape").median(),
-            pl.col("far_low", "operator_far_low").sum(),
+            pl.col("mape", "unbiased_mape").median(),
+            pl.col("far_low", "unbiased_far_low").sum(),
             pl.len().alias("regions"),
         )
         .filter(pl.col("regions") > len(REGIONS) // 2)
@@ -196,7 +243,7 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     results table in the README."""
     demand = pl.read_parquet(lake_dir() / "demand.parquet")
     lim = st.limits(demand)
-    cal = calibrate(stored("ensemble"))
+    cal = unbias(calibrate(stored("ensemble")))
     test = st.held_out(cal)
     data = st.prepare(cal, lim)
     years = sorted(test["day"].dt.year().unique().to_list())
@@ -210,9 +257,9 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         ]
     )
     log.info("arms %s", arms)
-    interval = st.bootstrap_gain(data, rows, years)
+    draws = st.bootstrap_gain(data, rows, years)
     region = st.against_operators(test)
-    both = st.combination(data, years)
+    late = region.filter(pl.col("shared_miss") < st.LATE)["ba"].sort().to_list()
     models = pl.DataFrame(
         [{"model": m} | summary(st.held_out(calibrate(stored(m)))) for m in NAMES if tested(m)]
     )
@@ -228,11 +275,9 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     )
     sens = pl.concat([sens, known_limit(demand, data, years)])
     cover = coverage(test)
-    pretrained = zero_shot()
+    pretrained = zero_shot(TEST_START, 9999)
     terms = choose_terms(data, lim)
     acc = summary(test)
-    flat = region["mape"] < region["operator_mape"]
-    sure = region["dm_t"].abs() > 1.96
     mean = rows.group_by("ba", "arm").agg(pl.col("load").mean())
     head: dict[str, dict[str, float]] = {}
     for r in mean.iter_rows(named=True):
@@ -246,30 +291,25 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         "v": V,
         "hours": int(sum((d.year >= TEST_START).sum() for d in data)),
         "arms": arms,
-        "gain": {"gw": arms["model_margin"]["gw"] - arms["operator_margin"]["gw"], **interval},
+        # What each adds to the operators' own corrected forecasts.
+        "gain": st.gain(rows, draws),
+        # The same without the operators whose forecasts do not look like the day before's.
+        "timely": {"left_out": late, "gain": st.gain(rows, draws, late)}
+        | verdicts(region.filter(~pl.col("ba").is_in(late))),
         "accuracy": {
             "mape": acc["median_mape"],
             "operator_mape": acc["median_operator_mape"],
-            "better": int((flat & sure).sum()),
-            "worse": int((~flat & sure).sum()),
             "cover90": acc["cover90"],
-        },
+        }
+        | {
+            c: float(region[c].median())  # type: ignore[arg-type]
+            for c in ("unbiased_mape", "average_mape")
+        }
+        | verdicts(region),
         "models": [
             {"name": NAMES[r["model"]], "mape": r["mape"], "pinball": r["pinball_pct"]}
             for r in models.iter_rows(named=True)
         ],
-        "combination": {
-            c: float(both[c].mean())  # type: ignore[arg-type]
-            for c in ("operator_mape", "model_mape", "combined_mape")
-        }
-        | {
-            f"{name}_{word}": int(hit.sum())
-            for name in ("model", "combined")
-            for word, hit in (
-                ("better", both[f"dm_{name}"] < -1.96),
-                ("worse", both[f"dm_{name}"] > 1.96),
-            )
-        },
         "zero_shot": [
             {"name": r["model"], "mape": r["mape"], "pinball": r["pinball_pct"]}
             for r in pretrained.iter_rows(named=True)
@@ -278,7 +318,7 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         "replication": replicate(demand),
         "years": by_year.to_dicts(),
         "regions": [
-            {k: r[k] for k in ("ba", "mape", "operator_mape", "dm_t", "cover90")}
+            {k: r[k] for k in ("ba", "mape", "operator_mape", "unbiased_mape", "cover90")}
             | {"headroom": head[r["ba"]]}
             # The simulator replays the test years, so it starts from terms fixed before them.
             | dict(zip(("load", "margin"), before[r["ba"]], strict=True))
@@ -294,7 +334,6 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         "models": models,
         "sensitivity": sens,
         "coverage": cover,
-        "combination": both,
         "worst_days": worst_days(cal),
     }
     if pretrained.height:
@@ -372,12 +411,12 @@ def _table(df: pl.DataFrame, formats: dict[str, str]) -> str:
 
 ARM_NAMES = {
     "hindsight": "Perfect hindsight",
-    "operator_point": "Operator forecast, as is",
-    "operator_margin": "Operator forecast, with a tuned margin",
+    "operator_point": "Operator forecast, as filed",
+    "operator_margin": "Operator forecast, corrected, with a tuned margin",
     "model_point": "Slackwatt median, as is",
-    "model_flat": "Slackwatt median, with the same tuned margin",
+    "model_flat": "Slackwatt median, with a tuned margin",
     "model_margin": "Slackwatt, with its own hourly margin",
-    "combined_margin": "Operator and Slackwatt averaged, with a tuned margin",
+    "combined_margin": "Both forecasts averaged, with a tuned margin",
 }
 
 
@@ -440,9 +479,18 @@ def markdown(s: dict[str, Any], t: dict[str, pl.DataFrame]) -> str:
     models = t["models"].select(
         pl.col("model").replace_strict(NAMES), "mape", "median_mape", "pinball_pct", "cover90"
     )
-    region = t["regions"].select(
-        "ba", "hours", "mape", "operator_mape", "dm_t", "pinball_pct", "cover90", "above99"
+    rival = t["regions"].select(
+        "ba",
+        "mape",
+        "operator_mape",
+        "unbiased_mape",
+        "average_mape",
+        "dm_filed",
+        "dm_unbiased",
+        "dm_average",
+        "shared_miss",
     )
+    ranges = t["regions"].select("ba", "hours", "pinball_pct", "cover90", "above95", "above99")
     head = pl.DataFrame(
         [
             {"ba": r["ba"]} | {a: r["headroom"][a] for a in ARM_NAMES} | {"margin": r["margin"]}
@@ -453,13 +501,14 @@ def markdown(s: dict[str, Any], t: dict[str, pl.DataFrame]) -> str:
         [
             "mape",
             "operator_mape",
-            "model_mape",
-            "combined_mape",
+            "unbiased_mape",
+            "average_mape",
             "median_mape",
-            "dm_t",
-            "dm_model",
-            "dm_combined",
+            "dm_filed",
+            "dm_unbiased",
+            "dm_average",
             "pinball_pct",
+            "above95",
             "above99",
             "margin",
             "commit_energy",
@@ -470,7 +519,7 @@ def markdown(s: dict[str, Any], t: dict[str, pl.DataFrame]) -> str:
         ("gw", "share", "commit_gw", "commit_hours_over", "cover90", *ARM_NAMES.values()), ".1f"
     )
     f = two | one | {"hours": ",", **{str(y): ".1f" for y in range(2020, 2040)}}
-    f |= dict.fromkeys(ARM_NAMES, ",.0f")
+    f |= dict.fromkeys(ARM_NAMES, ",.0f") | {"shared_miss": ".1f"}
     cov = dict.fromkeys(("inside_90", "above_95", "above_99"), ".1f")
     pretrained = ""
     if "zero_shot" in t:
@@ -485,7 +534,9 @@ some of these years; that would favor it.
 
 {_table(z.select("model", "mape", "median_mape", "pinball_pct", "cover90"), f)}
 """
-    g, c = s["gain"], s["combination"]
+    g, both, acc = s["gain"]["model"], s["gain"]["combined"], s["accuracy"]
+    rest, late = s["timely"], " and ".join(s["timely"]["left_out"])
+    g_rest, both_rest = rest["gain"]["model"], rest["gain"]["combined"]
     last = max(y["year"] for y in s["years"])
     hindsight = ", ".join(f"{y['gw']:.0f}" for y in s["years"] if y["arm"] == "hindsight")
     sized = t["region_arms"].filter(pl.col("arm") == "model_margin")
@@ -510,15 +561,21 @@ total is 22 separate answers, not one load connected everywhere at once. {last} 
 
 {_table(arms, f)}
 
-Rows with a margin get the same calibration and the same margin search, so they can be read in pairs:
+Rows with a margin get the same calibration and the same margin search, so they can be read in pairs. "Corrected" means that the
+operator's steady error at each hour of the day was removed first:
 
 - Whose forecast is better? "{ARM_NAMES["operator_margin"]}" against "{ARM_NAMES["model_flat"]}".
 - Does an hourly uncertainty estimate help? "{ARM_NAMES["model_flat"]}" against "{ARM_NAMES["model_margin"]}".
 - What would an operator gain by adding this forecast to its own? "{ARM_NAMES["operator_margin"]}" against
   "{ARM_NAMES["combined_margin"]}".
 
-Slackwatt with its own hourly margin, minus the operator forecast with a tuned margin: {g["gw"]:.1f} GW (95% interval {g["lo"]:.1f} to
-{g["hi"]:.1f}, week-block bootstrap, {g["reps"]} draws, margins held fixed).
+Compared with the operator's corrected forecast, Slackwatt with its own hourly margin fits {g["gw"]:+.1f} GW (95% interval
+{g["lo"]:.2f} to {g["hi"]:.2f}) and the average of both {both["gw"]:+.1f} GW ({both["lo"]:.2f} to {both["hi"]:.2f}). The intervals come
+from a week-block bootstrap with {g["reps"]} draws and margins held fixed.
+
+The forecasts filed by {late} do not look as if they were made the day before (see `shared miss`
+[below](#slackwatt-against-each-operators-own-day-ahead-forecast)). Without those regions, the two figures are
+{g_rest["gw"]:+.1f} GW ({g_rest["lo"]:.2f} to {g_rest["hi"]:.2f}) and {both_rest["gw"]:+.1f} GW ({both_rest["lo"]:.2f} to {both_rest["hi"]:.2f}).
 
 The load that Slackwatt sized beforehand broke the limit too often in {too_often:.0%} of region-years and gave up too much energy in
 {too_much:.0%}. Hindsight itself allowed {hindsight} GW in {years.columns[1]} to {last}, so a load that fits earlier years can be
@@ -545,19 +602,28 @@ Mean over the 22 regions. Error columns are percentages; `median mape` is the me
 {pretrained}
 ## Slackwatt against each operator's own day-ahead forecast
 
-The Diebold-Mariano statistic compares daily mean absolute errors in MW. Negative favors Slackwatt; beyond 1.96 in size,
-the difference is larger than chance at the 5% level. By that test Slackwatt is better in {s["accuracy"]["better"]} regions and worse in
-{s["accuracy"]["worse"]}. Here operators are scored on what they published, steady bias included. The next section removes it.
+`operator mape` is the error of what the operator filed. `unbiased mape` is the same forecast without its steady error at
+each hour of the day, learned from the four weeks before, a correction any operator could make. `average mape` is the error of
+the plain average of that and Slackwatt's median.
 
-{_table(region, f)}
+The `dm` columns are Diebold-Mariano statistics on daily mean absolute errors in MW. Beyond 1.96 in size, the difference is
+larger than chance at the 5% level.
 
-## With steady bias removed, and averaged
+| Comparison | Column | First is better | First is worse |
+| --- | --- | ---: | ---: |
+| Slackwatt against the operator, as filed | `dm filed` | {acc["filed_better"]} | {acc["filed_worse"]} |
+| Slackwatt against the operator, corrected | `dm unbiased` | {acc["unbiased_better"]} | {acc["unbiased_worse"]} |
+| The average of both against the operator, corrected | `dm average` | {acc["average_better"]} | {acc["average_worse"]} |
 
-The same comparison after a rolling correction for steady bias, which an operator could make by itself. `dm model` tests
-Slackwatt against the operator: better in {c["model_better"]} regions, worse in {c["model_worse"]}. `dm combined` tests the average of the two
-against the operator: better in {c["combined_better"]}, worse in {c["combined_worse"]}.
+Negative favors the first. The rest of the {len(REGIONS)} regions are too close to call. Without {late}, the last two rows are
+{rest["unbiased_better"]} to {rest["unbiased_worse"]} and {rest["average_better"]} to {rest["average_worse"]}.
 
-{_table(t["combination"], f)}
+{_table(rival, f)}
+
+`shared miss` checks that an operator's forecast was made the day before, as Slackwatt's was. The same weather would then surprise
+both. Take the tenth of days when Slackwatt's average error over the day was largest, too high or too low. `shared miss` is how far the
+operator's corrected forecast was off in the same direction, as a percentage of Slackwatt's miss. Near zero suggests that the filing
+holds something learned later.
 
 ## Calibration
 
@@ -567,10 +633,15 @@ favors hours that beat their forecast; hours picked by forecast have no such exc
 
 {_table(t["coverage"], cov)}
 
+By region, over all hours of the period:
+
+{_table(ranges, f)}
+
 ## Its worst days
 
 The ten days since {st.HISTORY_START} with the largest error on the median grid. `far low` counts the grids where some hour was
-forecast more than 10% too low. The days are picked by Slackwatt's own error, which flatters the operators here.
+forecast more than 10% too low. The `unbiased` columns are the operators' corrected forecasts. The days are picked by Slackwatt's
+own error, which flatters the operators here.
 
 {_table(t["worst_days"], f)}
 

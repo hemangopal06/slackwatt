@@ -1,7 +1,8 @@
 # Decisions
 
 What was chosen, what else was considered, and the evidence. Model choices were made on 2021 and 2022 only and written
-down before any forecast from 2023 onward was scored. The commit history shows the order.
+down before any forecast from 2023 onward was scored. The commit history shows the order. One choice outside the model came later:
+[how to correct the operators' forecasts](#an-unfair-comparison-found-late).
 
 ## Model choices, from the design years
 
@@ -19,8 +20,8 @@ Errors are averaged over 22 regions for 2021 and 2022. The last three columns ar
 | Trees and network averaged (deployed) | 365 | 2.97 | 0.718 | 90.4 | 38 | 42 | 39 |
 | Trees and network averaged (deployed) | 730 | 2.97 | 0.718 | 90.9 | 38 | 41 | 42 |
 
-For comparison, the operators' own forecasts had a mean error of 4.05% and kept 45% with a tuned margin. Their average with the
-deployed forecast kept 47%.
+For comparison, the operators' own forecasts had a mean error of 4.00% as filed and 2.54% once [corrected](#an-unfair-comparison-found-late).
+Corrected and with a tuned margin, they kept 49%. Their average with the deployed forecast kept 47%.
 
 **Average the trees and the network.** Together they have the lowest pinball loss. Neither wins everywhere, and equal weights
 leave nothing to tune.
@@ -37,7 +38,8 @@ storm (Elliott, 22 to 26 December 2022). The hourly margin was kept because it i
 test years score both.
 
 **Add an arm that averages the operator's forecast with ours.** On 2022 the average had a lower error than the operator's
-forecast alone in 19 of 22 regions, 16 of them by more than chance. The arm was added before the test years were scored.
+corrected forecast in 16 of 22 regions, 13 of them by more than chance, and a higher one in 5 by more than chance. The arm was
+added before the test years were scored.
 
 **Look back by local days, not hours.** With fixed 24-hour steps, "a week ago" is off by an hour for a
 week after each clock change. Counting local days fixes that. It made no measurable difference to accuracy: the mean error of either
@@ -45,10 +47,47 @@ model moved by about 0.01 points in either year. It stays because it is correct 
 
 **Hand-set hyper-parameters.** They follow common defaults and were not searched. There is probably some accuracy left there.
 
-**A pretrained model as a yardstick, not a member.** [Chronos-2](https://huggingface.co/amazon/chronos-2) with weather had 3.30% error on a
-seven-day sample of 2022, against 2.81% for our average. Averaging all three gave 2.67%. That is promising, but its training
-data may include the test years, which would spoil the held-out test, and it would add half a gigabyte to the daily job. It is
-the first thing to try next, judged on the live record.
+**A pretrained model as a yardstick, not a member.** On every fifth day of 2022, [Chronos-2](https://huggingface.co/amazon/chronos-2) with
+weather had 3.62% error, against 2.95% for our average. Averaging all three gave 2.87%
+([`design_zero_shot.csv`](../results/design_zero_shot.csv)). That is a small gain, and it has costs. Its training data may include the test
+years, which would spoil the held-out test, and it would add half a gigabyte to the daily job. It is worth trying next, judged on the
+live record. A first trial on seven days had put the gain at 0.14 points. The longer sample came later and puts it at 0.09.
+
+## An unfair comparison, found late
+
+The first published version of this study said that Slackwatt beats the operators' own forecasts. That was mostly the way they are
+filed. The mistake came to light soon after the site went live, while one hour in California was being traced by hand: the operator's
+forecast was 19,093 MW and demand was 26,538 MW. Two things were wrong, and neither says much about how well operators forecast:
+
+- PJM files its forecast an hour early.
+- About ten operators are off by nearly the same share at the same hour every day. [data.md](data.md#what-operators-file) has the details.
+
+The first version did remove an operator's average bias, but only one figure for all hours. An operator can remove the rest with
+nothing but its own past data, so a fair comparison has to. These corrections were tried on 2021 and 2022:
+
+| Correction | Days | Operators' mean error, % | Slackwatt's, % | Average of both, % |
+| --- | ---: | ---: | ---: | ---: |
+| None, as filed |  | 4.00 | 2.96 | 2.98 |
+| One for all hours | 28 | 2.75 | 2.98 | 2.48 |
+| One for all hours | 365 | 2.82 | 2.96 | 2.50 |
+| One per clock hour (chosen) | 28 | 2.54 | 3.01 | 2.40 |
+| One per clock hour | 91 | 2.61 | 2.99 | 2.43 |
+| One per clock hour | 365 | 2.69 | 2.96 | 2.45 |
+
+[`design_operators.csv`](../results/design_operators.csv) has all eleven. The operators get the one that helps them most. It does not help
+Slackwatt, so Slackwatt goes without.
+
+The test years had already been scored when this was done, so it was not a blind choice. It counts against Slackwatt:
+
+| On 2023 to 2026 | First version | Now |
+| --- | ---: | ---: |
+| Regions where Slackwatt's forecast is better, then worse, than the operator's by more than chance | 8 and 6 | 4 and 12 |
+| Load that fits with the operators' forecasts, GW | 49.2 | 54.4 |
+| Load that fits with Slackwatt's, GW | 51.4 | 51.4 |
+| Load that fits with the average of both, GW | 50.7 | 55.1 |
+
+The operators' new lead of 3.1 GW rests on a few grids. PJM alone makes up 2.4 of it. Two others seem to
+[file late](methods.md#limits), and without those two it is 1.3 GW, which could be chance.
 
 ## The experiment
 
@@ -56,9 +95,9 @@ the first thing to try next, judged on the live record.
 uses the archive of National Weather Service station forecasts as issued. It limits the choice to station forecasts,
 and 56 stations is few for regions as large as MISO.
 
-**The strongest fair version of the operator's forecast.** Its steady bias is removed and it gets its own tuned margin.
-Comparing a tuned model with a raw forecast would flatter the model. Placeholder values are dropped first, so they neither count
-against the operator nor inflate its margin.
+**The strongest fair version of the operator's forecast.** Its steady error is removed hour by hour and it gets its own tuned
+margin. Comparing a tuned model with a raw forecast would flatter the model, as [the first version did](#an-unfair-comparison-found-late).
+Placeholder values are dropped first, so they neither count against the operator nor inflate its margin.
 
 **The whole-period record as the limit.** This follows the published study, so the totals can be compared. Nobody knew that
 record at the time, so [results.md](results.md) repeats the experiment with the record as it stood each January.

@@ -39,6 +39,24 @@ untouched.
 totals in Norris et al. (2025). The table is at the end of [results.md](results.md). The burst rule was added on its own
 merits. It moved the totals from slightly above the published ones to slightly below.
 
+## What operators file
+
+The forecasts that operators file with EIA carry errors that say little about how well they forecast. Leaving them in would make
+any other forecast look better than it is, so [`operators.py`](../src/slackwatt/operators.py) removes them before a comparison:
+
+- **PJM files an hour early.** In every year since 2019, its forecast fits its demand best when moved one hour later. On
+  2023-2026 that cuts its error from 3.5% to 2.4%. The demand is the column to trust: on the ten peak days PJM lists for
+  [2023](https://pjm.com/-/media/planning/res-adeq/load-forecast/summer-2023-peaks-and-5cps.ashx) and
+  [2024](https://pjm.com/-/media/planning/res-adeq/load-forecast/summer-2024-peaks-and-5cps.ashx), EIA's demand is highest in the
+  very hour PJM names.
+- **Some errors repeat every day.** In 2026 the forecast filed for California was typically 26% below demand between 10 am and 3 pm,
+  but only 3% below between midnight and 5 am. In 2020 it was within 1% at both times. The 2026 forecasts of Arizona Public Service,
+  Public Service Company of Colorado and PacifiCorp East also drift by more than 10 points over a typical day. I found no published
+  explanation.
+- **Placeholders.** Values outside 0.3 to 3 times recent demand are not forecasts, and those hours are dropped.
+
+The model's own inputs use the filings as they are. It learns from an operator's past errors, whatever caused them.
+
 ## The feature table
 
 One row per region and hour of the target day, 1.7 million rows. The inputs are the calendar; temperature, dew

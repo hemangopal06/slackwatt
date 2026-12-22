@@ -81,6 +81,7 @@ gantt
 | `backtest.py` | Yearly rolling-origin folds |
 | `calibrate.py` | Conformal calibration |
 | `headroom.py`, `policy.py` | The headroom solver and the choice of margin |
+| `operators.py` | Lines up the operators' own forecasts and removes their steady errors, for a fair comparison |
 | `evaluate.py`, `study.py`, `report.py` | Scores, the experiment, and every published number |
 | `live.py`, `bundle.py`, `ledger.py` | The daily run, the packaged model, the public record |
 | `export.py`, `api.py`, `cli.py` | Website files, HTTP API, command line |

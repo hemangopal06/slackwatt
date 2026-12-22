@@ -8,13 +8,12 @@ import { Scroll } from "./Scroll";
 const HOURS_A_YEAR = 8766;
 
 /** The study in four sentences. Every number comes from study.json. */
-function Claims({ study }: { study: Study }) {
-  const { arms, gain, accuracy, combination, records } = study;
+function Claims({ study, names }: { study: Study; names: Map<string, string> }) {
+  const { arms, gain, timely, accuracy, records } = study;
   const kept = study.years.filter((y) => y.arm === "model_margin");
   const [first, last] = [kept[0], kept[kept.length - 1]];
   const plain = study.years.find((y) => y.arm === "model_point" && y.year === last.year);
   const all = Object.values(records).reduce((a, b) => a + b, 0);
-  const signed = (x: number) => num(x, 1).replace("-", "−");
   return (
     <div className="limits claims">
       <div>
@@ -34,12 +33,14 @@ function Claims({ study }: { study: Study }) {
         </p>
       </div>
       <div>
-        <h3>Better forecasts bought little room</h3>
+        <h3>Operators forecast better than it first looks</h3>
         <p>
-          Slackwatt's error is lower than what operators publish by more than chance on {accuracy.better}{" "}
-          grids, and higher on {accuracy.worse}. Correct the operators' steady bias and the score is{" "}
-          {combination.model_better} to {combination.model_worse}. The extra load it gained, {signed(gain.gw)}{" "}
-          GW, could be chance: the 95% interval runs from {signed(gain.lo)} to {signed(gain.hi)}.
+          As filed, their forecasts lose to Slackwatt's on {accuracy.filed_better} grids and win on{" "}
+          {accuracy.filed_worse}. But much of their error repeats at the same hour every day. Without it, they
+          win {accuracy.unbiased_worse} to {accuracy.unbiased_better} and fit {num(-gain.model.gw, 1)} GW
+          more. Leaving out {timely.left_out.map((c) => names.get(c)).join(" and ")}, which seem to file late,
+          that is {num(-timely.gain.model.gw, 1)} GW and could be chance. Averaging both forecasts beats
+          theirs on {accuracy.average_better} grids and loses on {accuracy.average_worse}.
         </p>
       </div>
       <div>
@@ -59,9 +60,9 @@ function Claims({ study }: { study: Study }) {
 const ARMS: { id: string; label: string; tone: string }[] = [
   { id: "hindsight", label: "Perfect hindsight, as most studies assume", tone: "" },
   { id: "model_margin", label: "Slackwatt's forecast, with a safety margin", tone: "ours" },
-  { id: "operator_margin", label: "Grid operators' own forecasts, with a safety margin", tone: "op" },
+  { id: "operator_margin", label: "Grid operators' forecasts, corrected, with a safety margin", tone: "op" },
   { id: "combined_margin", label: "Both forecasts averaged, with a safety margin", tone: "both" },
-  { id: "operator_point", label: "Grid operators' own forecasts, taken at face value", tone: "op" },
+  { id: "operator_point", label: "Grid operators' forecasts, taken as filed", tone: "op" },
 ];
 
 function Arms({ study }: { study: Study }) {
@@ -97,8 +98,8 @@ function Arms({ study }: { study: Study }) {
 }
 
 const SERIES = [
+  { arm: "operator_margin", name: "Operators, corrected", color: "var(--copper)" },
   { arm: "model_margin", name: "Slackwatt", color: "var(--teal)" },
-  { arm: "operator_margin", name: "Operators", color: "var(--copper)" },
 ];
 
 /** The same comparison year by year, as a share of what perfect hindsight allows. */
@@ -109,70 +110,84 @@ function Years({ years }: { years: Study["years"] }) {
   const all = [...new Set(years.map((y) => y.year))];
   const lines = SERIES.map((s) => ({ ...s, rows: years.filter((y) => y.arm === s.arm) }));
   const top = Math.ceil(Math.max(...lines.flatMap((s) => s.rows.map((r) => r.share))) * 5) / 5;
-  const x = (year: number) => 44 + ((year - all[0]) / Math.max(all.length - 1, 1)) * (W - 44 - 90);
+  const x = (year: number) => 60 + ((year - all[0]) / Math.max(all.length - 1, 1)) * (W - 60 - 24);
   const y = (v: number) => H - 28 - (v / top) * (H - 44);
   const marks = Array.from({ length: Math.round(top / 0.2) + 1 }, (_, i) => i * 0.2);
   return (
-    <div className="chart" ref={frame}>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label={`Share of hindsight headroom kept. ${lines
-          .map((s) => `${s.name}: ${s.rows.map((r) => `${r.year} ${pct(r.share)}`).join(", ")}`)
-          .join(". ")}.`}
-      >
-        {marks.map((m) => (
-          <g key={m}>
-            <line x1={44} x2={W - 78} y1={y(m)} y2={y(m)} stroke="var(--line)" />
-            <text x={36} y={y(m) + 4} textAnchor="end">
-              {pct(m)}
+    <>
+      <div className="legend">
+        <span>
+          <i style={{ background: "var(--teal)" }} />
+          Slackwatt
+        </span>
+        <span>
+          <i className="ring" />
+          Operators, corrected
+        </span>
+      </div>
+      <div className="chart" ref={frame}>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          role="img"
+          aria-label={`Share of hindsight headroom kept. ${lines
+            .map((s) => `${s.name}: ${s.rows.map((r) => `${r.year} ${pct(r.share)}`).join(", ")}`)
+            .join(". ")}.`}
+        >
+          {marks.map((m) => (
+            <g key={m}>
+              <line x1={44} x2={W} y1={y(m)} y2={y(m)} stroke="var(--line)" />
+              <text x={36} y={y(m) + 4} textAnchor="end">
+                {pct(m)}
+              </text>
+            </g>
+          ))}
+          {all.map((v) => (
+            <text key={v} x={x(v)} y={H - 8} textAnchor="middle">
+              {v}
             </text>
-          </g>
-        ))}
-        {all.map((v) => (
-          <text key={v} x={x(v)} y={H - 8} textAnchor="middle">
-            {v}
-          </text>
-        ))}
-        {lines.map((s) => (
-          <g key={s.arm}>
+          ))}
+          {lines.map((s) => (
             <path
+              key={s.arm}
               d={s.rows.map((r, i) => `${i ? "L" : "M"}${x(r.year)},${y(r.share)}`).join("")}
               fill="none"
               stroke={s.color}
               strokeWidth="2"
             />
-            {s.rows.map((r) => (
-              <circle
-                key={r.year}
-                cx={x(r.year)}
-                cy={y(r.share)}
-                r="5"
-                fill={s.color}
-                stroke="#fff"
-                strokeWidth="2"
-              >
-                <title>{`${s.name}, ${r.year}: ${pct(r.share)} of hindsight, ${num(r.gw, 1)} GW`}</title>
-              </circle>
-            ))}
-            <text
-              x={x(all[all.length - 1]) + 12}
-              y={y(s.rows[s.rows.length - 1].share) + 4}
-              className="strong"
-            >
-              {s.name}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </div>
+          ))}
+          {lines.flatMap((s, i) =>
+            s.rows.map((r) => (
+              <Mark key={s.arm + r.year} ring={i === 0} cx={x(r.year)} cy={y(r.share)}>
+                {`${s.name}, ${r.year}: ${pct(r.share)} of hindsight, ${num(r.gw, 1)} GW`}
+              </Mark>
+            )),
+          )}
+        </svg>
+      </div>
+    </>
+  );
+}
+
+/** A copper ring for operators, a teal dot for Slackwatt. Both stay visible when they coincide. */
+function Mark({ ring, cx, cy, children }: { ring: boolean; cx: number; cy: number; children?: string }) {
+  return (
+    <circle
+      cx={cx}
+      cy={cy}
+      r={ring ? 6.5 : 4}
+      fill={ring ? "#fff" : "var(--teal)"}
+      stroke={ring ? "var(--copper)" : "none"}
+      strokeWidth="2.5"
+    >
+      {children && <title>{children}</title>}
+    </circle>
   );
 }
 
 const LEFT = 58;
 const ROW = 27;
 
-/** One row per grid: its operator's error and ours, joined by a line. */
+/** One row per grid: our error, its operator's, and how far off the operator's was as filed. */
 function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, string> }) {
   const frame = useRef<HTMLDivElement>(null);
   const W = useWidth(frame, 520);
@@ -189,7 +204,11 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
         </span>
         <span>
           <i className="ring" />
-          The grid's own operator
+          The grid's own operator, steady error removed
+        </span>
+        <span>
+          <i className="tick" />
+          As the operator filed it
         </span>
       </div>
       <div className="chart" ref={frame}>
@@ -211,22 +230,17 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
             const off = r.operator_mape > cap;
             return (
               <g key={r.ba}>
-                <title>{`${names.get(r.ba)}: Slackwatt ${num(r.mape, 1)}%, operator ${num(r.operator_mape, 1)}%`}</title>
+                <title>{`${names.get(r.ba)}: Slackwatt ${num(r.mape, 1)}%, operator ${num(r.unbiased_mape, 1)}%, or ${num(r.operator_mape, 1)}% as filed`}</title>
                 <rect x={0} y={y - ROW / 2} width={W} height={ROW} fill="transparent" />
                 <text x={0} y={y + 4} className="strong">
                   {r.ba}
                 </text>
-                <line x1={x(r.mape)} x2={x(r.operator_mape)} y1={y} y2={y} stroke="#a9bdb9" strokeWidth="2" />
-                {/* A dot inside a ring: both stay visible when the errors are equal. */}
-                <circle
-                  cx={x(r.operator_mape)}
-                  cy={y}
-                  r="6.5"
-                  fill="#fff"
-                  stroke="var(--copper)"
-                  strokeWidth="2.5"
-                />
-                <circle cx={x(r.mape)} cy={y} r="4" fill="var(--teal)" />
+                <g stroke="var(--copper-mid)" strokeWidth="2">
+                  <line x1={x(r.unbiased_mape)} x2={x(r.operator_mape)} y1={y} y2={y} />
+                  <line x1={x(r.operator_mape)} x2={x(r.operator_mape)} y1={y - 5} y2={y + 5} />
+                </g>
+                <Mark ring cx={x(r.unbiased_mape)} cy={y} />
+                <Mark ring={false} cx={x(r.mape)} cy={y} />
                 {off && (
                   <text x={x(cap) + 9} y={y + 4}>
                     {num(r.operator_mape, 0)}%
@@ -254,7 +268,7 @@ export function Findings({ study, regions }: { study: Study; regions: RegionMeta
           that existed the day before.
         </p>
       </header>
-      <Claims study={study} />
+      <Claims study={study} names={names} />
       <div className="two">
         <Arms study={study} />
         <Errors rows={rows} names={names} />
@@ -267,11 +281,12 @@ export function Findings({ study, regions }: { study: Study; regions: RegionMeta
               <tr>
                 <th>Grid</th>
                 <th>Slackwatt error</th>
-                <th>Operator error</th>
+                <th>Operator error, corrected</th>
+                <th>Operator error, as filed</th>
                 <th>In 90% range</th>
                 <th>Hindsight, MW</th>
                 <th>Slackwatt, MW</th>
-                <th>Operator with margin, MW</th>
+                <th>Operator, corrected, with margin, MW</th>
               </tr>
             </thead>
             <tbody>
@@ -279,6 +294,7 @@ export function Findings({ study, regions }: { study: Study; regions: RegionMeta
                 <tr key={r.ba}>
                   <td>{names.get(r.ba)}</td>
                   <td>{num(r.mape, 1)}%</td>
+                  <td>{num(r.unbiased_mape, 1)}%</td>
                   <td>{num(r.operator_mape, 1)}%</td>
                   <td>{num(r.cover90)}%</td>
                   <td>{num(r.headroom.hindsight)}</td>

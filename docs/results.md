@@ -18,22 +18,28 @@ total is 22 separate answers, not one load connected everywhere at once. 2026 en
 | arm | gw | share | commit gw | commit hours over | commit energy |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Perfect hindsight | 98.9 | 100.0 | 123.9 | 0.0 | 1.18 |
-| Operator forecast, as is | 46.1 | 46.7 | 63.7 | 32.7 | 0.32 |
-| Operator forecast, with a tuned margin | 49.2 | 49.8 | 85.7 | 28.0 | 1.34 |
+| Operator forecast, as filed | 47.1 | 47.6 | 63.7 | 32.6 | 0.32 |
+| Operator forecast, corrected, with a tuned margin | 54.4 | 55.0 | 89.5 | 21.4 | 1.32 |
 | Slackwatt median, as is | 44.7 | 45.2 | 58.9 | 32.2 | 0.16 |
-| Slackwatt median, with the same tuned margin | 49.7 | 50.3 | 81.0 | 19.3 | 1.21 |
+| Slackwatt median, with a tuned margin | 49.7 | 50.3 | 81.0 | 19.3 | 1.21 |
 | Slackwatt, with its own hourly margin | 51.4 | 51.9 | 82.0 | 19.2 | 1.21 |
-| Operator and Slackwatt averaged, with a tuned margin | 50.7 | 51.3 | 84.8 | 21.9 | 1.28 |
+| Both forecasts averaged, with a tuned margin | 55.1 | 55.7 | 87.1 | 18.9 | 1.28 |
 
-Rows with a margin get the same calibration and the same margin search, so they can be read in pairs:
+Rows with a margin get the same calibration and the same margin search, so they can be read in pairs. "Corrected" means that the
+operator's steady error at each hour of the day was removed first:
 
-- Whose forecast is better? "Operator forecast, with a tuned margin" against "Slackwatt median, with the same tuned margin".
-- Does an hourly uncertainty estimate help? "Slackwatt median, with the same tuned margin" against "Slackwatt, with its own hourly margin".
-- What would an operator gain by adding this forecast to its own? "Operator forecast, with a tuned margin" against
-  "Operator and Slackwatt averaged, with a tuned margin".
+- Whose forecast is better? "Operator forecast, corrected, with a tuned margin" against "Slackwatt median, with a tuned margin".
+- Does an hourly uncertainty estimate help? "Slackwatt median, with a tuned margin" against "Slackwatt, with its own hourly margin".
+- What would an operator gain by adding this forecast to its own? "Operator forecast, corrected, with a tuned margin" against
+  "Both forecasts averaged, with a tuned margin".
 
-Slackwatt with its own hourly margin, minus the operator forecast with a tuned margin: 2.1 GW (95% interval -1.7 to
-4.6, week-block bootstrap, 1000 draws, margins held fixed).
+Compared with the operator's corrected forecast, Slackwatt with its own hourly margin fits -3.1 GW (95% interval
+-6.18 to -0.01) and the average of both +0.7 GW (-1.52 to 1.88). The intervals come
+from a week-block bootstrap with 1000 draws and margins held fixed.
+
+The forecasts filed by ISNE and SOCO do not look as if they were made the day before (see `shared miss`
+[below](#slackwatt-against-each-operators-own-day-ahead-forecast)). Without those regions, the two figures are
+-1.3 GW (-4.32 to 1.94) and +0.9 GW (-0.99 to 2.50).
 
 The load that Slackwatt sized beforehand broke the limit too often in 67% of region-years and gave up too much energy in
 74%. Hindsight itself allowed 131, 110, 89, 65 GW in 2023 to 2026, so a load that fits earlier years can be
@@ -44,12 +50,12 @@ too large for the next.
 | arm | 2023 | 2024 | 2025 | 2026 |
 | --- | ---: | ---: | ---: | ---: |
 | Perfect hindsight | 100.0 | 100.0 | 100.0 | 100.0 |
-| Operator forecast, as is | 56.4 | 49.1 | 40.3 | 31.6 |
-| Operator forecast, with a tuned margin | 65.6 | 56.6 | 43.2 | 15.3 |
+| Operator forecast, as filed | 57.7 | 49.8 | 40.3 | 33.6 |
+| Operator forecast, corrected, with a tuned margin | 69.1 | 61.5 | 49.4 | 23.2 |
 | Slackwatt median, as is | 51.2 | 46.5 | 37.8 | 41.0 |
-| Slackwatt median, with the same tuned margin | 62.1 | 56.7 | 46.2 | 21.0 |
+| Slackwatt median, with a tuned margin | 62.1 | 56.7 | 46.2 | 21.0 |
 | Slackwatt, with its own hourly margin | 62.1 | 57.9 | 50.1 | 23.8 |
-| Operator and Slackwatt averaged, with a tuned margin | 64.6 | 58.9 | 47.0 | 17.1 |
+| Both forecasts averaged, with a tuned margin | 65.7 | 61.8 | 54.6 | 26.7 |
 
 The limit is the record of the whole period, which nobody knew at the time. Of the 44 records (two seasons in each
 region), 27 were set in 2026, so that year's tightest hours sit at the limit itself, and part of its low share is built in.
@@ -58,14 +64,14 @@ region), 27 were set in 2026, so that year's tightest hours sit at the limit its
 
 "Record so far" judges each year against the record as it stood that January.
 
-| terms | Operator forecast, as is | Operator forecast, with a tuned margin | Slackwatt median, as is | Slackwatt median, with the same tuned margin | Slackwatt, with its own hourly margin | Operator and Slackwatt averaged, with a tuned margin |
+| terms | Operator forecast, as filed | Operator forecast, corrected, with a tuned margin | Slackwatt median, as is | Slackwatt median, with a tuned margin | Slackwatt, with its own hourly margin | Both forecasts averaged, with a tuned margin |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| budget 0.25%, exceedance 0.1%, limit: whole period | 54.1 | 53.7 | 55.5 | 53.9 | 55.7 | 54.9 |
-| budget 0.5%, exceedance 0.01%, limit: whole period | 27.9 | 31.8 | 23.6 | 29.8 | 27.9 | 29.8 |
-| budget 0.5%, exceedance 0.1%, limit: whole period | 46.7 | 49.8 | 45.2 | 50.3 | 51.9 | 51.3 |
-| budget 0.5%, exceedance 0.5%, limit: whole period | 71.3 | 74.8 | 73.8 | 76.6 | 76.5 | 78.1 |
-| budget 1.0%, exceedance 0.1%, limit: whole period | 40.6 | 50.2 | 36.3 | 49.5 | 52.0 | 52.4 |
-| budget 0.5%, exceedance 0.1%, limit: record so far | 38.3 | 42.1 | 37.9 | 40.4 | 41.8 | 44.0 |
+| budget 0.25%, exceedance 0.1%, limit: whole period | 55.3 | 56.3 | 55.5 | 53.9 | 55.7 | 57.7 |
+| budget 0.5%, exceedance 0.01%, limit: whole period | 29.4 | 34.6 | 23.6 | 29.8 | 27.9 | 30.2 |
+| budget 0.5%, exceedance 0.1%, limit: whole period | 47.6 | 55.0 | 45.2 | 50.3 | 51.9 | 55.7 |
+| budget 0.5%, exceedance 0.5%, limit: whole period | 71.9 | 77.3 | 73.8 | 76.6 | 76.5 | 79.1 |
+| budget 1.0%, exceedance 0.1%, limit: whole period | 41.4 | 55.9 | 36.3 | 49.5 | 52.0 | 55.2 |
+| budget 0.5%, exceedance 0.1%, limit: record so far | 39.8 | 47.0 | 37.9 | 40.4 | 41.8 | 45.7 |
 
 ## Forecast accuracy by model
 
@@ -95,65 +101,51 @@ some of these years; that would favor it.
 
 ## Slackwatt against each operator's own day-ahead forecast
 
-The Diebold-Mariano statistic compares daily mean absolute errors in MW. Negative favors Slackwatt; beyond 1.96 in size,
-the difference is larger than chance at the 5% level. By that test Slackwatt is better in 11 regions and worse in
-4. Here operators are scored on what they published, steady bias included. The next section removes it.
+`operator mape` is the error of what the operator filed. `unbiased mape` is the same forecast without its steady error at
+each hour of the day, learned from the four weeks before, a correction any operator could make. `average mape` is the error of
+the plain average of that and Slackwatt's median.
 
-| ba | hours | mape | operator mape | dm t | pinball pct | cover90 | above99 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| FPC | 34,725 | 3.80 | 23.38 | -63.73 | 0.91 | 90.4 | 0.96 |
-| PSCO | 34,447 | 4.33 | 9.72 | -10.46 | 1.03 | 89.1 | 1.42 |
-| CISO | 34,655 | 2.72 | 7.41 | -34.13 | 0.64 | 89.8 | 1.15 |
-| AZPS | 34,779 | 4.06 | 6.74 | -12.14 | 0.96 | 88.5 | 1.32 |
-| SRP | 34,186 | 5.41 | 6.54 | -4.00 | 1.18 | 86.3 | 1.61 |
-| PACW | 34,796 | 2.71 | 5.45 | -7.15 | 0.64 | 89.8 | 1.06 |
-| SWPP | 32,448 | 2.29 | 5.28 | -9.98 | 0.55 | 89.1 | 1.08 |
-| PACE | 34,704 | 2.80 | 4.76 | -14.45 | 0.65 | 89.2 | 1.25 |
-| SCEG | 33,884 | 3.87 | 4.63 | -8.65 | 0.90 | 90.5 | 0.82 |
-| CPLE | 34,256 | 3.93 | 4.02 | -0.45 | 0.94 | 90.2 | 0.84 |
-| SC | 34,338 | 3.61 | 3.61 | 0.99 | 0.86 | 89.9 | 0.99 |
-| PJM | 34,654 | 1.94 | 3.49 | -29.70 | 0.46 | 90.1 | 0.81 |
-| FPL | 34,648 | 3.25 | 3.18 | 0.69 | 0.77 | 90.2 | 0.94 |
-| DUK | 34,726 | 2.91 | 2.86 | 0.14 | 0.71 | 90.1 | 0.94 |
-| ISNE | 34,800 | 3.89 | 2.71 | 17.37 | 0.89 | 90.2 | 0.93 |
-| MISO | 34,752 | 1.64 | 2.66 | -17.48 | 0.39 | 90.3 | 0.91 |
-| NYIS | 34,633 | 2.51 | 2.63 | -1.78 | 0.60 | 89.5 | 0.99 |
-| TVA | 34,800 | 2.52 | 2.30 | 4.59 | 0.61 | 90.2 | 0.86 |
-| ERCO | 34,752 | 2.22 | 2.23 | 0.08 | 0.52 | 90.4 | 0.91 |
-| BPAT | 34,800 | 1.95 | 1.93 | 1.02 | 0.46 | 90.7 | 0.91 |
-| SOCO | 34,796 | 2.56 | 1.60 | 16.19 | 0.61 | 90.1 | 0.93 |
-| PGE | 34,800 | 2.35 | 1.40 | 19.45 | 0.57 | 90.5 | 1.00 |
+The `dm` columns are Diebold-Mariano statistics on daily mean absolute errors in MW. Beyond 1.96 in size, the difference is
+larger than chance at the 5% level.
 
-## With steady bias removed, and averaged
+| Comparison | Column | First is better | First is worse |
+| --- | --- | ---: | ---: |
+| Slackwatt against the operator, as filed | `dm filed` | 11 | 4 |
+| Slackwatt against the operator, corrected | `dm unbiased` | 4 | 12 |
+| The average of both against the operator, corrected | `dm average` | 15 | 5 |
 
-The same comparison after a rolling correction for steady bias, which an operator could make by itself. `dm model` tests
-Slackwatt against the operator: better in 8 regions, worse in 6. `dm combined` tests the average of the two
-against the operator: better in 18, worse in 3.
+Negative favors the first. The rest of the 22 regions are too close to call. Without ISNE and SOCO, the last two rows are
+4 to 10 and 15 to 3.
 
-| ba | operator mape | model mape | combined mape | dm model | dm combined | days |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| AZPS | 6.37 | 4.07 | 4.71 | -11.48 | -14.15 | 1450 |
-| BPAT | 1.93 | 1.96 | 1.68 | 1.02 | -11.42 | 1450 |
-| CISO | 6.74 | 2.73 | 4.18 | -34.68 | -39.58 | 1444 |
-| CPLE | 3.90 | 3.93 | 3.45 | 0.82 | -9.44 | 1428 |
-| DUK | 2.84 | 2.91 | 2.53 | 0.29 | -4.23 | 1447 |
-| ERCO | 2.20 | 2.23 | 1.90 | 0.77 | -10.17 | 1448 |
-| FPC | 3.71 | 3.81 | 3.32 | 0.25 | -3.78 | 1447 |
-| FPL | 3.16 | 3.24 | 2.73 | 0.79 | -11.82 | 1448 |
-| ISNE | 2.56 | 3.88 | 2.51 | 19.35 | 1.04 | 1450 |
-| MISO | 1.67 | 1.64 | 1.41 | -0.50 | -11.54 | 1450 |
-| NYIS | 1.81 | 2.51 | 1.88 | 15.68 | 2.78 | 1450 |
-| PACE | 4.08 | 2.81 | 3.12 | -15.77 | -19.45 | 1447 |
-| PACW | 4.71 | 2.72 | 3.37 | -6.05 | -7.55 | 1450 |
-| PGE | 1.39 | 2.36 | 1.57 | 20.01 | 7.50 | 1450 |
-| PJM | 3.30 | 1.94 | 2.20 | -26.92 | -36.02 | 1444 |
-| PSCO | 6.30 | 4.35 | 4.53 | -7.95 | -9.01 | 1437 |
-| SC | 3.19 | 3.61 | 2.89 | 6.21 | -6.92 | 1431 |
-| SCEG | 3.79 | 3.88 | 3.43 | 0.89 | -8.87 | 1412 |
-| SOCO | 1.00 | 2.57 | 1.53 | 22.39 | 13.87 | 1450 |
-| SRP | 6.21 | 5.38 | 5.32 | -2.27 | -5.59 | 1448 |
-| SWPP | 3.97 | 2.29 | 2.83 | -8.15 | -7.24 | 1370 |
-| TVA | 2.16 | 2.52 | 2.05 | 8.24 | -4.36 | 1450 |
+| ba | mape | operator mape | unbiased mape | average mape | dm filed | dm unbiased | dm average | shared miss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FPC | 3.80 | 23.38 | 3.72 | 3.35 | -63.73 | 0.23 | -3.88 | 73.1 |
+| PSCO | 4.33 | 9.72 | 4.40 | 4.08 | -10.46 | -0.48 | -10.33 | 80.0 |
+| CISO | 2.72 | 7.41 | 3.17 | 2.53 | -34.13 | -8.64 | -20.20 | 36.6 |
+| AZPS | 4.06 | 6.74 | 3.88 | 3.58 | -12.14 | 2.82 | -5.42 | 64.5 |
+| SRP | 5.41 | 6.54 | 5.13 | 5.00 | -4.00 | 2.86 | -2.60 | 91.7 |
+| PACW | 2.71 | 5.45 | 3.78 | 2.89 | -7.15 | -6.56 | -11.07 | 103.7 |
+| SWPP | 2.29 | 5.28 | 2.80 | 2.16 | -9.98 | -4.52 | -9.07 | 46.1 |
+| PACE | 2.80 | 4.76 | 3.41 | 2.88 | -14.45 | -12.37 | -18.04 | 86.5 |
+| SCEG | 3.87 | 4.63 | 3.33 | 3.26 | -8.65 | 6.99 | -1.72 | 36.0 |
+| CPLE | 3.93 | 4.02 | 3.92 | 3.44 | -0.45 | 0.23 | -10.54 | 61.0 |
+| SC | 3.61 | 3.61 | 2.77 | 2.75 | 0.99 | 12.89 | 0.09 | 28.3 |
+| FPL | 3.25 | 3.18 | 2.28 | 2.48 | 0.69 | 14.85 | 5.81 | 39.0 |
+| DUK | 2.91 | 2.86 | 2.94 | 2.56 | 0.14 | -0.39 | -4.95 | 72.2 |
+| ISNE | 3.89 | 2.71 | 1.96 | 2.33 | 17.37 | 27.65 | 11.47 | -0.1 |
+| MISO | 1.64 | 2.66 | 1.63 | 1.41 | -17.48 | 0.59 | -10.83 | 50.3 |
+| NYIS | 2.51 | 2.63 | 1.78 | 1.87 | -1.78 | 17.00 | 4.05 | 37.0 |
+| PJM | 1.94 | 2.44 | 1.82 | 1.62 | -9.05 | 3.43 | -9.28 | 47.8 |
+| TVA | 2.52 | 2.30 | 2.22 | 2.07 | 4.59 | 6.88 | -6.19 | 50.6 |
+| ERCO | 2.22 | 2.23 | 2.13 | 1.86 | 0.08 | 2.27 | -9.75 | 47.5 |
+| BPAT | 1.95 | 1.93 | 1.93 | 1.67 | 1.02 | 0.84 | -12.72 | 43.1 |
+| SOCO | 2.56 | 1.60 | 0.75 | 1.46 | 16.19 | 26.63 | 19.65 | 10.4 |
+| PGE | 2.35 | 1.40 | 1.40 | 1.57 | 19.45 | 19.84 | 7.14 | 26.1 |
+
+`shared miss` checks that an operator's forecast was made the day before, as Slackwatt's was. The same weather would then surprise
+both. Take the tenth of days when Slackwatt's average error over the day was largest, too high or too low. `shared miss` is how far the
+operator's corrected forecast was off in the same direction, as a percentage of Slackwatt's miss. Near zero suggests that the filing
+holds something learned later.
 
 ## Calibration
 
@@ -176,23 +168,51 @@ favors hours that beat their forecast; hours picked by forecast have no such exc
 | 2025 | top 1% by outcome | 91.2 | 8.2 | 1.9 |
 | 2026 | top 1% by outcome | 87.7 | 11.7 | 4.4 |
 
+By region, over all hours of the period:
+
+| ba | hours | pinball pct | cover90 | above95 | above99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FPC | 34,725 | 0.91 | 90.4 | 4.53 | 0.96 |
+| PSCO | 34,447 | 1.03 | 89.1 | 6.14 | 1.42 |
+| CISO | 34,655 | 0.64 | 89.8 | 5.15 | 1.15 |
+| AZPS | 34,779 | 0.96 | 88.5 | 5.89 | 1.32 |
+| SRP | 34,186 | 1.18 | 86.3 | 6.40 | 1.61 |
+| PACW | 34,796 | 0.64 | 89.8 | 5.23 | 1.06 |
+| SWPP | 32,448 | 0.55 | 89.1 | 4.95 | 1.08 |
+| PACE | 34,704 | 0.65 | 89.2 | 5.50 | 1.25 |
+| SCEG | 33,884 | 0.90 | 90.5 | 4.42 | 0.82 |
+| CPLE | 34,256 | 0.94 | 90.2 | 4.70 | 0.84 |
+| SC | 34,338 | 0.86 | 89.9 | 4.76 | 0.99 |
+| FPL | 34,648 | 0.77 | 90.2 | 4.71 | 0.94 |
+| DUK | 34,726 | 0.71 | 90.1 | 4.75 | 0.94 |
+| ISNE | 34,800 | 0.89 | 90.2 | 4.95 | 0.93 |
+| MISO | 34,752 | 0.39 | 90.3 | 4.80 | 0.91 |
+| NYIS | 34,633 | 0.60 | 89.5 | 4.98 | 0.99 |
+| PJM | 34,654 | 0.46 | 90.1 | 4.79 | 0.81 |
+| TVA | 34,800 | 0.61 | 90.2 | 4.68 | 0.86 |
+| ERCO | 34,752 | 0.52 | 90.4 | 4.87 | 0.91 |
+| BPAT | 34,800 | 0.46 | 90.7 | 4.84 | 0.91 |
+| SOCO | 34,796 | 0.61 | 90.1 | 4.98 | 0.93 |
+| PGE | 34,800 | 0.57 | 90.5 | 4.95 | 1.00 |
+
 ## Its worst days
 
 The ten days since 2021 with the largest error on the median grid. `far low` counts the grids where some hour was
-forecast more than 10% too low. The days are picked by Slackwatt's own error, which flatters the operators here.
+forecast more than 10% too low. The `unbiased` columns are the operators' corrected forecasts. The days are picked by Slackwatt's
+own error, which flatters the operators here.
 
-| day | mape | operator mape | far low | operator far low | regions |
+| day | mape | unbiased mape | far low | unbiased far low | regions |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Mon 2021-07-05 | 6.57 | 3.99 | 2 | 4 | 22 |
-| Mon 2022-12-26 | 6.09 | 4.42 | 2 | 3 | 22 |
-| Sat 2022-12-24 | 5.40 | 4.49 | 11 | 7 | 22 |
-| Fri 2022-12-23 | 4.64 | 4.19 | 12 | 5 | 22 |
-| Mon 2021-06-07 | 4.51 | 2.91 | 11 | 3 | 22 |
-| Sat 2021-12-25 | 4.45 | 3.37 | 2 | 2 | 22 |
-| Tue 2022-07-05 | 4.42 | 3.32 | 9 | 3 | 21 |
-| Mon 2023-01-02 | 4.35 | 3.36 | 0 | 4 | 22 |
-| Sat 2021-02-13 | 4.32 | 3.85 | 6 | 5 | 22 |
-| Sun 2024-01-14 | 4.27 | 3.33 | 4 | 3 | 22 |
+| Mon 2021-07-05 | 6.57 | 3.70 | 2 | 2 | 22 |
+| Mon 2022-12-26 | 6.09 | 3.40 | 2 | 2 | 22 |
+| Sat 2022-12-24 | 5.40 | 3.69 | 11 | 4 | 22 |
+| Fri 2022-12-23 | 4.64 | 3.80 | 12 | 3 | 22 |
+| Mon 2021-06-07 | 4.51 | 2.19 | 11 | 0 | 22 |
+| Sat 2021-12-25 | 4.45 | 2.65 | 2 | 2 | 22 |
+| Tue 2022-07-05 | 4.42 | 3.31 | 9 | 1 | 21 |
+| Mon 2023-01-02 | 4.35 | 2.83 | 0 | 3 | 22 |
+| Sat 2021-02-13 | 4.32 | 3.22 | 6 | 4 | 22 |
+| Sun 2024-01-14 | 4.27 | 3.40 | 4 | 3 | 22 |
 
 ## Headroom by region (MW, mean over years)
 
@@ -200,28 +220,28 @@ forecast more than 10% too low. The days are picked by Slackwatt's own error, wh
 
 | ba | hindsight | operator point | operator margin | model point | model flat | model margin | combined margin | margin |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| PJM | 23,611 | 11,925 | 13,405 | 12,624 | 12,896 | 12,967 | 13,479 | 1.10 |
-| MISO | 12,428 | 4,006 | 4,073 | 3,776 | 5,148 | 4,583 | 4,880 | 1.10 |
-| ERCO | 9,201 | 4,835 | 3,958 | 3,871 | 4,495 | 4,988 | 3,304 | 1.30 |
-| CISO | 8,164 | 4,915 | 4,036 | 5,153 | 5,940 | 6,019 | 4,725 | 1.00 |
-| SWPP | 7,483 | 2,118 | 1,794 | 2,895 | 1,960 | 2,334 | 1,588 | 1.10 |
-| SOCO | 6,483 | 2,633 | 4,261 | 2,824 | 3,713 | 4,018 | 4,547 | 0.80 |
-| NYIS | 4,276 | 2,012 | 2,630 | 2,051 | 2,419 | 2,430 | 2,769 | 0.80 |
-| TVA | 4,190 | 2,698 | 2,050 | 1,792 | 1,755 | 2,192 | 2,400 | 0.80 |
-| FPL | 3,752 | 1,721 | 2,029 | 1,624 | 1,764 | 2,024 | 1,911 | 1.00 |
-| ISNE | 3,750 | 2,365 | 2,779 | 1,750 | 2,022 | 2,005 | 2,722 | 0.90 |
-| DUK | 2,819 | 1,104 | 1,468 | 992 | 1,298 | 1,331 | 1,464 | 0.90 |
-| PSCO | 1,612 | 760 | 760 | 743 | 927 | 816 | 872 | 0.70 |
-| BPAT | 1,516 | 609 | 980 | 547 | 766 | 837 | 942 | 0.90 |
-| CPLE | 1,402 | 588 | 699 | 583 | 428 | 559 | 591 | 0.80 |
-| SRP | 1,386 | 613 | 689 | 650 | 778 | 776 | 824 | 1.20 |
-| FPC | 1,358 | 362 | 697 | 377 | 518 | 505 | 622 | 0.80 |
-| AZPS | 1,303 | 672 | 517 | 678 | 688 | 723 | 631 | 1.10 |
-| PACW | 1,102 | 717 | 744 | 484 | 714 | 725 | 793 | 1.10 |
-| PACE | 954 | 478 | 413 | 436 | 461 | 460 | 472 | 0.80 |
-| PGE | 754 | 366 | 571 | 244 | 456 | 461 | 543 | 1.00 |
-| SCEG | 668 | 261 | 337 | 268 | 255 | 299 | 252 | 0.80 |
-| SC | 655 | 377 | 354 | 327 | 293 | 298 | 351 | 0.80 |
+| PJM | 23,611 | 12,875 | 15,347 | 12,624 | 12,896 | 12,967 | 15,198 | 1.10 |
+| MISO | 12,428 | 4,006 | 4,949 | 3,776 | 5,148 | 4,583 | 5,211 | 1.10 |
+| ERCO | 9,201 | 4,835 | 4,263 | 3,871 | 4,495 | 4,988 | 3,181 | 1.30 |
+| CISO | 8,164 | 4,915 | 4,422 | 5,153 | 5,940 | 6,019 | 5,987 | 1.00 |
+| SWPP | 7,483 | 2,118 | 2,943 | 2,895 | 1,960 | 2,334 | 2,557 | 1.10 |
+| SOCO | 6,483 | 2,633 | 4,788 | 2,824 | 3,713 | 4,018 | 4,781 | 0.80 |
+| NYIS | 4,276 | 2,012 | 2,724 | 2,051 | 2,419 | 2,430 | 2,669 | 0.80 |
+| TVA | 4,190 | 2,698 | 1,950 | 1,792 | 1,755 | 2,192 | 2,452 | 0.80 |
+| FPL | 3,752 | 1,721 | 1,893 | 1,624 | 1,764 | 2,024 | 1,988 | 1.00 |
+| ISNE | 3,750 | 2,365 | 2,983 | 1,750 | 2,022 | 2,005 | 2,752 | 0.90 |
+| DUK | 2,819 | 1,104 | 1,415 | 992 | 1,298 | 1,331 | 1,457 | 0.90 |
+| PSCO | 1,612 | 760 | 881 | 743 | 927 | 816 | 941 | 0.70 |
+| BPAT | 1,516 | 609 | 950 | 547 | 766 | 837 | 950 | 0.90 |
+| CPLE | 1,402 | 588 | 566 | 583 | 428 | 559 | 481 | 0.80 |
+| SRP | 1,386 | 613 | 774 | 650 | 778 | 776 | 808 | 1.20 |
+| FPC | 1,358 | 362 | 628 | 377 | 518 | 505 | 611 | 0.80 |
+| AZPS | 1,303 | 672 | 592 | 678 | 688 | 723 | 718 | 1.10 |
+| PACW | 1,102 | 717 | 679 | 484 | 714 | 725 | 715 | 1.10 |
+| PACE | 954 | 478 | 437 | 436 | 461 | 460 | 476 | 0.80 |
+| PGE | 754 | 366 | 537 | 244 | 456 | 461 | 541 | 1.00 |
+| SCEG | 668 | 261 | 340 | 268 | 255 | 299 | 305 | 0.80 |
+| SC | 655 | 377 | 345 | 327 | 293 | 298 | 337 | 0.80 |
 
 ## Check against the published study
 

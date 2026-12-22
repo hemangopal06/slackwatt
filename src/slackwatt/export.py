@@ -52,6 +52,7 @@ def static(
             pl.col("demand").round().cast(pl.Int32),
             *(pl.col(c).round().cast(pl.Int32) for c in PUBLISHED),
             pl.col("operator_forecast").round().cast(pl.Int32).alias("operator"),
+            pl.col("operator_unbiased").round().cast(pl.Int32),
             pl.when(warm).then("_w").otherwise("_c").round().cast(pl.Int32).alias("limit"),
             valid_operator().alias("compared"),
         )
@@ -112,6 +113,7 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
         .agg(
             _ape("q50").alias("mape"),
             _ape("operator_forecast").alias("operator_mape"),
+            _ape("operator_unbiased").alias("operator_unbiased_mape"),
             pl.col("demand").is_between("q05", "q95").sum().alias("inside"),
             pl.len().alias("hours"),
             pl.col("over_limit").sum().alias("hours_over"),
@@ -121,7 +123,7 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
             pl.len().alias("regions"),
             # The median grid, as in the study. One operator publishes forecasts that are off by
             # 23%, and in a mean that one grid would make all of them look bad.
-            pl.col("mape", "operator_mape").median(),
+            pl.col("mape", "operator_mape", "operator_unbiased_mape").median(),
             (100 * pl.col("inside").sum() / pl.col("hours").sum()).alias("cover90"),
             pl.col("hours", "hours_over").sum(),
         )

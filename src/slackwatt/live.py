@@ -27,9 +27,10 @@ from slackwatt.backtest import QCOLS, to_frame
 from slackwatt.calibrate import calibrate, history_needed
 from slackwatt.clean import clean_demand
 from slackwatt.config import USER_AGENT
-from slackwatt.features import build, weather_paths
+from slackwatt.features import build, weather_paths, with_local_time
 from slackwatt.ingest import SourceError, eia930, mos
 from slackwatt.models import Forecaster
+from slackwatt.operators import line_up, unbias
 from slackwatt.regions import REGIONS, STATIONS
 
 log = logging.getLogger(__name__)
@@ -255,14 +256,12 @@ def score(entries: Sequence[ledger.Entry], demand: pl.DataFrame) -> pl.DataFrame
         schema={"target_day": pl.String, "ba": pl.String, "limit": pl.Float64, "load": pl.Float64},
         orient="row",
     )
+    filed = line_up(demand.select("ba", "valid", "demand", "operator_forecast"))
+    actual = unbias(with_local_time(filed)).drop("day", "hour")
     return (
         pl.DataFrame(rows, schema=schema, orient="row")
         .join(lim, on=["target_day", "ba"])
-        .join(
-            demand.select("ba", "valid", "demand", "operator_forecast"),
-            on=["ba", "valid"],
-            how="left",
-        )
+        .join(actual, on=["ba", "valid"], how="left")
         .filter(pl.col("demand").is_not_null())
         .with_columns(
             (pl.col("draw") > (pl.col("limit") - pl.col("demand")).clip(0)).alias("over_limit")

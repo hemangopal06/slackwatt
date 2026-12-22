@@ -8,6 +8,8 @@ import numpy as np
 import polars as pl
 import pytest
 
+from slackwatt.features import with_local_time
+from slackwatt.operators import FILED_EARLY
 from slackwatt.regions import REGIONS, STATIONS
 
 
@@ -19,11 +21,12 @@ def make_demand(start: datetime, end: datetime, seed: int = 0) -> pl.DataFrame:
     for i, ba in enumerate(REGIONS):
         base = 2000 * (i + 1) * (1 + 0.2 * np.sin((hour - 14) / 24 * 2 * np.pi))
         y = base * (1 + rng.normal(0, 0.01, len(valid)))
-        frames.append(
-            pl.DataFrame({"valid": valid, "demand": y, "operator_forecast": y * 1.01}).with_columns(
-                pl.lit(ba).alias("ba")
-            )
-        )
+        frame = with_local_time(pl.DataFrame({"ba": ba, "valid": valid, "demand": y}))
+        # 1% high in every even hour of the day and 1% low in every odd one, and stamped an hour
+        # early where the real operator does that.
+        off = 1 + 0.01 * (-1.0) ** pl.col("hour")
+        filed = (pl.col("demand") * off).shift(-1 if ba in FILED_EARLY else 0)
+        frames.append(frame.with_columns(filed.alias("operator_forecast")).drop("day", "hour"))
     cleaning = pl.col("demand").alias("demand_raw"), pl.lit("ok").alias("demand_flag")
     return pl.concat(frames).select("ba", "valid", "demand", "operator_forecast", *cleaning)
 

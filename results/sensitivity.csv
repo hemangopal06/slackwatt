@@ -1,43 +1,43 @@
 rho,v,limit,arm,gw,share
 0.002500,0.001000,whole period,hindsight,79.476618,1.000000
-0.002500,0.001000,whole period,operator_point,42.985902,0.540862
-0.002500,0.001000,whole period,operator_margin,42.683626,0.537059
+0.002500,0.001000,whole period,operator_point,43.936168,0.552819
+0.002500,0.001000,whole period,operator_margin,44.763859,0.563233
 0.002500,0.001000,whole period,model_point,44.084317,0.554683
-0.002500,0.001000,whole period,model_flat,42.851452,0.539171
+0.002500,0.001000,whole period,model_flat,42.851358,0.539169
 0.002500,0.001000,whole period,model_margin,44.250938,0.556779
-0.002500,0.001000,whole period,combined_margin,43.596022,0.548539
+0.002500,0.001000,whole period,combined_margin,45.890975,0.577415
 0.005000,0.000100,whole period,hindsight,98.866466,1.000000
-0.005000,0.000100,whole period,operator_point,27.621023,0.279377
-0.005000,0.000100,whole period,operator_margin,31.444930,0.318055
+0.005000,0.000100,whole period,operator_point,29.083701,0.294172
+0.005000,0.000100,whole period,operator_margin,34.186010,0.345780
 0.005000,0.000100,whole period,model_point,23.305292,0.235725
-0.005000,0.000100,whole period,model_flat,29.479364,0.298174
+0.005000,0.000100,whole period,model_flat,29.480248,0.298182
 0.005000,0.000100,whole period,model_margin,27.539503,0.278553
-0.005000,0.000100,whole period,combined_margin,29.440493,0.297780
+0.005000,0.000100,whole period,combined_margin,29.817342,0.301592
 0.005000,0.001000,whole period,hindsight,98.866466,1.000000
-0.005000,0.001000,whole period,operator_point,46.134284,0.466632
-0.005000,0.001000,whole period,operator_margin,49.246005,0.498106
+0.005000,0.001000,whole period,operator_point,47.084551,0.476244
+0.005000,0.001000,whole period,operator_margin,54.404450,0.550282
 0.005000,0.001000,whole period,model_point,44.689404,0.452018
-0.005000,0.001000,whole period,model_flat,49.692832,0.502626
+0.005000,0.001000,whole period,model_flat,49.692374,0.502621
 0.005000,0.001000,whole period,model_margin,51.351340,0.519401
-0.005000,0.001000,whole period,combined_margin,50.680031,0.512611
+0.005000,0.001000,whole period,combined_margin,55.116767,0.557487
 0.005000,0.005000,whole period,hindsight,98.866466,1.000000
-0.005000,0.005000,whole period,operator_point,70.496812,0.713051
-0.005000,0.005000,whole period,operator_margin,73.942905,0.747907
+0.005000,0.005000,whole period,operator_point,71.043280,0.718578
+0.005000,0.005000,whole period,operator_margin,76.385799,0.772616
 0.005000,0.005000,whole period,model_point,72.987876,0.738247
-0.005000,0.005000,whole period,model_flat,75.692647,0.765605
+0.005000,0.005000,whole period,model_flat,75.692362,0.765602
 0.005000,0.005000,whole period,model_margin,75.601484,0.764683
-0.005000,0.005000,whole period,combined_margin,77.189746,0.780748
+0.005000,0.005000,whole period,combined_margin,78.159838,0.790560
 0.010000,0.001000,whole period,hindsight,123.093501,1.000000
-0.010000,0.001000,whole period,operator_point,49.974572,0.405989
-0.010000,0.001000,whole period,operator_margin,61.770759,0.501820
+0.010000,0.001000,whole period,operator_point,50.924838,0.413709
+0.010000,0.001000,whole period,operator_margin,68.770020,0.558681
 0.010000,0.001000,whole period,model_point,44.689404,0.363053
-0.010000,0.001000,whole period,model_flat,60.921434,0.494920
+0.010000,0.001000,whole period,model_flat,60.921167,0.494918
 0.010000,0.001000,whole period,model_margin,63.978578,0.519756
-0.010000,0.001000,whole period,combined_margin,64.448848,0.523576
+0.010000,0.001000,whole period,combined_margin,67.904187,0.551647
 0.005000,0.001000,record so far,hindsight,62.871962,1.000000
-0.005000,0.001000,record so far,operator_point,24.064606,0.382756
-0.005000,0.001000,record so far,operator_margin,26.475278,0.421098
+0.005000,0.001000,record so far,operator_point,25.005513,0.397721
+0.005000,0.001000,record so far,operator_margin,29.559046,0.470147
 0.005000,0.001000,record so far,model_point,23.846877,0.379293
-0.005000,0.001000,record so far,model_flat,25.426123,0.404411
+0.005000,0.001000,record so far,model_flat,25.425956,0.404408
 0.005000,0.001000,record so far,model_margin,26.289814,0.418148
-0.005000,0.001000,record so far,combined_margin,27.682011,0.440292
+0.005000,0.001000,record so far,combined_margin,28.725160,0.456883

@@ -14,6 +14,7 @@
   --teal: #00897b;
   --teal-deep: #00766b;
   --copper: #c8561b;
+  --copper-mid: #dfa283;
   --copper-soft: #fbe6d9;
   --cut-1: #b98a63;
   --cut-2: #e09058;
@@ -583,6 +584,13 @@ section > header p {
 }
 .legend i.ring {
   border: 2.5px solid var(--copper);
+}
+.legend i.tick {
+  width: 1rem;
+  height: 0.65rem;
+  border-radius: 0;
+  border-right: 2px solid var(--copper-mid);
+  background: linear-gradient(var(--copper-mid), var(--copper-mid)) center / 100% 2px no-repeat;
 }
 svg text {
   font-family: inherit;
