@@ -34,6 +34,8 @@ ENSEMBLE = ("boosted", "neural")
 # Norris, Profeta, Patino-Echeverri and Cowie-Haskell (2025), 22 regions, 2016-2024, in GW.
 PUBLISHED_GW = {0.0025: 76, 0.005: 98, 0.01: 126}
 WINDOWS = (28, 56, 91, 182, 365)  # days tried for the operators' correction
+EARLIER = f"backtest_{FIRST_FOLD}_{TEST_START - 1}.parquet"
+TIES = {"smallest": min, "largest": max}  # `tie` in policy.choose_margin
 NAMES = {
     "vanilla": "Hong's vanilla regression",
     "no_weather": "Boosted trees, weather removed",
@@ -143,7 +145,7 @@ def verdicts(region: pl.DataFrame) -> dict[str, int]:
     """On how many grids the first forecast of each pair is better or worse by more than chance."""
     return {
         f"{pair}_{word}": int(hit.sum())
-        for pair in ("filed", "unbiased", "average")
+        for pair in ("filed", "unbiased", "average", "squared")
         for word, hit in (
             ("better", region[f"dm_{pair}"] < -1.96),
             ("worse", region[f"dm_{pair}"] > 1.96),
@@ -263,17 +265,18 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     models = pl.DataFrame(
         [{"model": m} | summary(st.held_out(calibrate(stored(m)))) for m in NAMES if tested(m)]
     )
-    sens = pl.DataFrame(
+    others = ((0.0025, V), (0.01, V), (RHO, 1e-4), (RHO, 5e-3))
+    sens = pl.concat(
         [
-            {"rho": rho, "v": v, "limit": "whole period"}
-            | {"arm": a, "gw": t["gw"], "share": t["share"]}
-            for rho, v in ((0.0025, V), (RHO, 1e-4), (RHO, V), (RHO, 5e-3), (0.01, V))
-            for a, t in (
-                arms if (rho, v) == (RHO, V) else st.totals(st.run(data, years, rho, v))
-            ).items()
+            variant("whole period", rows),
+            *(variant("whole period", st.run(data, years, *terms), *terms) for terms in others),
+            variant("record so far", known_limit(demand, data, years)),
+            *(
+                variant(f"whole period, {which} of tied margins", st.run(data, years, tie=tie))
+                for which, tie in TIES.items()
+            ),
         ]
     )
-    sens = pl.concat([sens, known_limit(demand, data, years)])
     cover = coverage(test)
     pretrained = zero_shot(TEST_START, 9999)
     terms = choose_terms(data, lim)
@@ -339,6 +342,8 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     if pretrained.height:
         tables["zero_shot"] = pretrained
     results.mkdir(exist_ok=True)
+    # Margins and ranges are learned from earlier years, so a recheck needs those as well.
+    export.backtest(results / EARLIER, cal.filter(pl.col("day").dt.year() < TEST_START), lim)
     for name, t in tables.items():
         t.write_csv(results / f"{name}.csv", float_precision=6)
     docs.mkdir(exist_ok=True)
@@ -346,6 +351,16 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     readme = Path("README.md")
     if readme.exists() and START in (text := readme.read_text(encoding="utf-8")):
         readme.write_text(fill(text, readme_block(study)), encoding="utf-8", newline="\n")
+
+
+def variant(limit: str, rows: pl.DataFrame, rho: float = RHO, v: float = V) -> pl.DataFrame:
+    """The experiment under other terms, as rows of the sensitivity table."""
+    return pl.DataFrame(
+        [
+            {"rho": rho, "v": v, "limit": limit, "arm": a, "gw": t["gw"], "share": t["share"]}
+            for a, t in st.totals(rows).items()
+        ]
+    )
 
 
 def known_limit(demand: pl.DataFrame, data: list[st.RegionData], years: list[int]) -> pl.DataFrame:
@@ -358,14 +373,7 @@ def known_limit(demand: pl.DataFrame, data: list[st.RegionData], years: list[int
     for y in years:
         lim = st.limits(demand.filter(pl.col("valid") < pl.datetime(y, 1, 1)))
         parts.append(st.run([d.under(lim) for d in data], [y]))
-    t = st.totals(pl.concat(parts))
-    return pl.DataFrame(
-        [
-            {"rho": RHO, "v": V, "limit": "record so far", "arm": a}
-            | {"gw": x["gw"], "share": x["share"]}
-            for a, x in t.items()
-        ]
-    )
+    return pl.concat(parts)
 
 
 def choose_terms(
@@ -537,6 +545,14 @@ some of these years; that would favor it.
     g, both, acc = s["gain"]["model"], s["gain"]["combined"], s["accuracy"]
     rest, late = s["timely"], " and ".join(s["timely"]["left_out"])
     g_rest, both_rest = rest["gain"]["model"], rest["gain"]["combined"]
+    tied = [
+        dict(
+            t["sensitivity"].filter(pl.col("limit").str.contains(w)).select("arm", "gw").iter_rows()
+        )
+        for w in TIES
+    ]
+    added = [x["combined_margin"] - x["operator_margin"] for x in tied]
+    apart = [x["model_margin"] - x["operator_margin"] for x in tied]
     last = max(y["year"] for y in s["years"])
     hindsight = ", ".join(f"{y['gw']:.0f}" for y in s["years"] if y["arm"] == "hindsight")
     sized = t["region_arms"].filter(pl.col("arm") == "model_margin")
@@ -561,6 +577,8 @@ total is 22 separate answers, not one load connected everywhere at once. {last} 
 
 {_table(arms, f)}
 
+PJM files its forecast [an hour early](data.md#what-operators-file). It is moved to the right hour in every row, "as filed" too.
+
 Rows with a margin get the same calibration and the same margin search, so they can be read in pairs. "Corrected" means that the
 operator's steady error at each hour of the day was removed first:
 
@@ -571,11 +589,14 @@ operator's steady error at each hour of the day was removed first:
 
 Compared with the operator's corrected forecast, Slackwatt with its own hourly margin fits {g["gw"]:+.1f} GW (95% interval
 {g["lo"]:.2f} to {g["hi"]:.2f}) and the average of both {both["gw"]:+.1f} GW ({both["lo"]:.2f} to {both["hi"]:.2f}). The intervals come
-from a week-block bootstrap with {g["reps"]} draws and margins held fixed.
+from a week-block bootstrap with {g["reps"]:,} draws and margins held fixed. The first is ahead of the operators in {g["ahead"]:.0%} of the draws, the
+second in {both["ahead"]:.0%}. An earlier version of this page used 1,000 draws. They gave -6.18 to -0.01 for the first, which just leaves out
+zero, but they are too few to settle a call this close.
 
 The forecasts filed by {late} do not look as if they were made the day before (see `shared miss`
 [below](#slackwatt-against-each-operators-own-day-ahead-forecast)). Without those regions, the two figures are
-{g_rest["gw"]:+.1f} GW ({g_rest["lo"]:.2f} to {g_rest["hi"]:.2f}) and {both_rest["gw"]:+.1f} GW ({both_rest["lo"]:.2f} to {both_rest["hi"]:.2f}).
+{g_rest["gw"]:+.1f} GW ({g_rest["lo"]:.2f} to {g_rest["hi"]:.2f}) and {both_rest["gw"]:+.1f} GW ({both_rest["lo"]:.2f} to {both_rest["hi"]:.2f}). This was
+noticed only after the results were in, so it is a caution and not a planned test.
 
 The load that Slackwatt sized beforehand broke the limit too often in {too_often:.0%} of region-years and gave up too much energy in
 {too_much:.0%}. Hindsight itself allowed {hindsight} GW in {years.columns[1]} to {last}, so a load that fits earlier years can be
@@ -594,6 +615,11 @@ region), {s["records"].get(str(last), 0)} were set in {last}, so that year's tig
 
 {_table(sens, f)}
 
+The last two rows are about ties. On the earlier years several margins often allow the same load, because one and the same hour limits
+them all. The search is precise to 1 MW and lets smaller differences decide between them. If it always took the smallest, or the largest,
+margin within 1 MW of the best, averaging both forecasts would add {added[0]:+.1f} or {added[1]:+.1f} GW to the operators' corrected forecast instead of {both["gw"]:+.1f}, and Slackwatt with its own
+hourly margin would fit {apart[0]:+.1f} or {apart[1]:+.1f} GW instead of {g["gw"]:+.1f}. This was found after the results were in, so the rule was left as it was.
+
 ## Forecast accuracy by model
 
 Mean over the 22 regions. Error columns are percentages; `median mape` is the median region.
@@ -602,8 +628,8 @@ Mean over the 22 regions. Error columns are percentages; `median mape` is the me
 {pretrained}
 ## Slackwatt against each operator's own day-ahead forecast
 
-`operator mape` is the error of what the operator filed. `unbiased mape` is the same forecast without its steady error at
-each hour of the day, learned from the four weeks before, a correction any operator could make. `average mape` is the error of
+`operator mape` is the error of what the operator filed, with PJM's moved to the right hour. `unbiased mape` is the same forecast without
+its steady error at each hour of the day, learned from the four weeks before, a correction any operator could make. `average mape` is the error of
 the plain average of that and Slackwatt's median.
 
 The `dm` columns are Diebold-Mariano statistics on daily mean absolute errors in MW. Beyond 1.96 in size, the difference is
@@ -616,14 +642,15 @@ larger than chance at the 5% level.
 | The average of both against the operator, corrected | `dm average` | {acc["average_better"]} | {acc["average_worse"]} |
 
 Negative favors the first. The rest of the {len(REGIONS)} regions are too close to call. Without {late}, the last two rows are
-{rest["unbiased_better"]} to {rest["unbiased_worse"]} and {rest["average_better"]} to {rest["average_worse"]}.
+{rest["unbiased_better"]} to {rest["unbiased_worse"]} and {rest["average_better"]} to {rest["average_worse"]}. With squared errors, which weigh the largest misses more,
+the second row is {acc["squared_better"]} to {acc["squared_worse"]}.
 
 {_table(rival, f)}
 
 `shared miss` checks that an operator's forecast was made the day before, as Slackwatt's was. The same weather would then surprise
 both. Take the tenth of days when Slackwatt's average error over the day was largest, too high or too low. `shared miss` is how far the
 operator's corrected forecast was off in the same direction, as a percentage of Slackwatt's miss. Near zero suggests that the filing
-holds something learned later.
+holds something learned later. The line was drawn at {st.LATE:.0f} after seeing the values.
 
 ## Calibration
 

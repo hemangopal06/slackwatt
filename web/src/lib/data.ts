@@ -67,7 +67,7 @@ export interface RegionResult {
   margin: number;
 }
 
-type Gain = Record<"model" | "combined", { gw: number; lo: number; hi: number }>;
+type Gain = Record<"model" | "combined", { gw: number; lo: number; hi: number; ahead: number }>;
 
 export interface Study {
   period: [string, string];
@@ -75,7 +75,8 @@ export interface Study {
   v: number;
   hours: number;
   arms: Record<string, ArmTotal>;
-  /** What each adds to the operators' own corrected forecasts, with a 95% interval. */
+  /** What each adds to the operators' own corrected forecasts, with a 95% interval, and the share
+   * of resampled histories in which it adds something. */
   gain: Gain;
   /** The same without the operators whose forecasts do not look like the day before's. */
   timely: { left_out: string[]; gain: Gain };

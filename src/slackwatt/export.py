@@ -25,20 +25,8 @@ def _dump(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, separators=(",", ":"), allow_nan=False), encoding="utf-8")
 
 
-def static(
-    out: Path,
-    forecasts: pl.DataFrame,
-    lim: dict[str, tuple[float, float]],
-    study: dict[str, Any],
-    terms: dict[str, Terms],
-) -> None:
-    """Study results and the hourly backtest. Changes only when the study is re-run."""
-    _dump(out / "study.json", study)
-    _dump(out / "terms.json", {k: asdict(v) for k, v in terms.items()})
-    _dump(
-        out / "regions.json",
-        [{"code": r.code, "name": r.name, "tz": r.tz, "group": r.group} for r in REGIONS.values()],
-    )
+def backtest(path: Path, forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> None:
+    """The backtest hour by hour, in whole megawatts. docs/methods.md explains the columns."""
     warm = pl.col("day").dt.month().is_between(4, 10)
     table = pl.DataFrame([(k, *v) for k, v in lim.items()], schema=["ba", "_w", "_c"], orient="row")
     df = (
@@ -58,7 +46,24 @@ def static(
         )
         .sort("ba", "valid")
     )
-    df.write_parquet(out / "backtest.parquet", compression="zstd", compression_level=15)
+    df.write_parquet(path, compression="zstd", compression_level=15)
+
+
+def static(
+    out: Path,
+    forecasts: pl.DataFrame,
+    lim: dict[str, tuple[float, float]],
+    study: dict[str, Any],
+    terms: dict[str, Terms],
+) -> None:
+    """Study results and the hourly backtest. Changes only when the study is re-run."""
+    _dump(out / "study.json", study)
+    _dump(out / "terms.json", {k: asdict(v) for k, v in terms.items()})
+    _dump(
+        out / "regions.json",
+        [{"code": r.code, "name": r.name, "tz": r.tz, "group": r.group} for r in REGIONS.values()],
+    )
+    backtest(out / "backtest.parquet", forecasts, lim)
 
 
 def hours(out: Path) -> None:

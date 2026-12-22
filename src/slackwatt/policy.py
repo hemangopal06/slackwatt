@@ -8,6 +8,7 @@ conformal risk control with "the limit was exceeded" as the loss.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -16,6 +17,7 @@ import numpy.typing as npt
 from slackwatt.headroom import Headroom, fits, headroom
 
 F64 = npt.NDArray[np.float64]
+Tie = Callable[[list[float]], float] | None
 
 RHO = 0.005  # curtailment budget: 0.5% of the load's annual energy
 V = 1e-3  # exceedance standard: about nine hours a year
@@ -42,19 +44,36 @@ def standard_with_correction(v: float, n: int) -> float:
 
 
 def choose_margin(
-    trigger: Trigger, limit: F64, demand: F64, rho: float = RHO, v: float = V
+    trigger: Trigger,
+    limit: F64,
+    demand: F64,
+    rho: float = RHO,
+    v: float = V,
+    tie: Tie = None,
 ) -> tuple[float, Headroom]:
-    """The margin that would have allowed the most load over this history."""
+    """The margin that would have allowed the most load over this history.
+
+    Often several margins allow the same load, because one and the same hour limits them all. The
+    search is precise to 1 MW and lets smaller differences decide between them. With `tie` (min or
+    max) it takes the smallest or the largest margin within 1 MW of the best instead.
+    """
     slack = limit - demand
     strict = standard_with_correction(v, len(demand))
+
+    def called(margin: float) -> F64:
+        return limit - trigger.upper(float(margin))
+
     best_margin, best = float(MARGINS[-1]), Headroom(0.0, 0.0, 0.0, 0.0)
     for m in MARGINS:
-        called = limit - trigger.upper(float(m))
         # Both rates only rise with the load, so a margin that fails at the best load so far
         # cannot beat it. Skipping those changes no result and saves most of the work.
-        if best.load > 0 and not fits(best.load, slack, called, rho, strict):
+        if best.load > 0 and not fits(best.load, slack, called(m), rho, strict):
             continue
-        h = headroom(slack, rho, called, strict, tol=1.0)
+        h = headroom(slack, rho, called(m), strict, tol=1.0)
         if h.load > best.load:
             best_margin, best = float(m), h
+    if tie and best.load > 1:
+        good = [float(m) for m in MARGINS if fits(best.load - 1, slack, called(m), rho, strict)]
+        best_margin = tie(good)
+        best = headroom(slack, rho, called(best_margin), strict, tol=1.0)
     return best_margin, best

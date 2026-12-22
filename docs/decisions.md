@@ -60,10 +60,11 @@ filed. The mistake came to light soon after the site went live, while one hour i
 forecast was 19,093 MW and demand was 26,538 MW. Two things were wrong, and neither says much about how well operators forecast:
 
 - PJM files its forecast an hour early.
-- About ten operators are off by nearly the same share at the same hour every day. [data.md](data.md#what-operators-file) has the details.
+- Much of the operators' error repeats at the same hour every day. Removing that part cuts the error of 16 of the 22 by more than a fifth. The
+  other six hardly change. [data.md](data.md#what-operators-file) has examples.
 
 The first version did remove an operator's average bias, but only one figure for all hours. An operator can remove the rest with
-nothing but its own past data, so a fair comparison has to. These corrections were tried on 2021 and 2022:
+nothing but its own past data, so a fair comparison has to. These corrections were tried on 2021 and 2022, with PJM's hour already put right:
 
 | Correction | Days | Operators' mean error, % | Slackwatt's, % | Average of both, % |
 | --- | ---: | ---: | ---: | ---: |
@@ -86,8 +87,15 @@ The test years had already been scored when this was done, so it was not a blind
 | Load that fits with Slackwatt's, GW | 51.4 | 51.4 |
 | Load that fits with the average of both, GW | 50.7 | 55.1 |
 
-The operators' new lead of 3.1 GW rests on a few grids. PJM alone makes up 2.4 of it. Two others seem to
-[file late](methods.md#limits), and without those two it is 1.3 GW, which could be chance.
+Three cautions came up after the results were in, so none of them is a planned test:
+
+- **The operators' new lead of 3.1 GW rests on a few grids.** PJM alone makes up 2.4 of it. Two others seem to [file late](methods.md#limits), and
+  without those two it is 1.3 GW, which could be chance.
+- **Chance could just explain the whole lead.** Its 95% interval is -0.2 to 6.4 GW. An earlier version of these pages gave 0.0 to 6.2 and
+  called that beyond chance. It came from 1,000 random draws, too few for a call this close, so there are now 20,000.
+- **What the average adds depends on ties.** On the earlier years, several margins often allow the same load. Always taking the smallest of
+  them would put the average 1.0 GW ahead of the operators, and always the largest 0.4 GW behind, instead of 0.7 ahead. The rule was left as
+  it was ([results.md](results.md#under-other-terms--of-hindsight-kept)).
 
 ## The experiment
 

@@ -37,7 +37,8 @@ built only from public data does better than the forecasts grid operators alread
 <!-- results:end -->
 
 The first two columns give the largest load that would have met the terms. The last three fix the load in advance, from earlier
-years only. The terms allow 8.8 hours over the limit a year and 0.5% of the energy given up.
+years only. The terms allow 8.8 hours over the limit a year and 0.5% of the energy given up. PJM files its forecast
+[an hour early](docs/data.md#what-operators-file), so it is moved to the right hour in every row.
 
 - **About half survives.** Perfect hindsight allows 99 GW of flexible load on average. Acting on a day-ahead forecast leaves 51.
   Judged against the record as it stood each January, instead of the record of the whole period, 42% survives.
@@ -47,11 +48,12 @@ years only. The terms allow 8.8 hours over the limit a year and 0.5% of the ener
 - **Grid operators forecast better than it first looks.** As filed, their forecasts have a higher error than Slackwatt's by more
   than chance on 11 grids, and a lower one on 4. But much of that error repeats at the same hour every day, so an operator can
   remove it with its own past data. Then theirs is lower on 12 grids and higher on 4. It leaves room for 3.1 GW more than Slackwatt
-  does, only just beyond chance (95% interval 0.0 to 6.2). Without two operators that [seem to file late](docs/methods.md#limits),
-  the lead is 1.3 GW and could be chance (-1.9 to 4.3). My first version of this comparison was
+  does, a lead that chance could just explain (95% interval -0.2 to 6.4). Two operators [seem to file late](docs/methods.md#limits), which I
+  noticed only afterwards. Without them, the lead is 1.3 GW and could be chance (-1.9 to 4.4). My first version of this comparison was
   [unfair to the operators](docs/decisions.md#an-unfair-comparison-found-late).
 - **Averaging both forecasts is the most accurate.** The average has a lower error than the operators' corrected forecasts by more than
-  chance on 15 of 22 grids, and a higher one on 5. The 0.7 GW it adds could be chance (95% interval -1.5 to 1.9).
+  chance on 15 of 22 grids, and a higher one on 5. The 0.7 GW it adds could be chance (95% interval -1.8 to 1.8), and
+  [how ties are broken](docs/results.md#under-other-terms--of-hindsight-kept) alone moves it between -0.4 and 1.0.
 - **Fitting a model still pays.** [Chronos-2](https://huggingface.co/amazon/chronos-2), a general pretrained model given the same
   history and weather, had 3.8% average error. Slackwatt had 3.0% on the same days.
 - **Past years flatter the next one.** On the average grid, a load sized on earlier years went over the limit in 19 hours a year
@@ -95,7 +97,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 104 tests, no downloads needed
+uv run pytest -n auto                 # 107 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -116,10 +118,10 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
 - **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests cover desktop, phone, accessibility
   and a tampered ledger.
-- **By breaking it.** A script plants 47 plausible bugs, one at a time. Each one makes a test fail.
+- **By breaking it.** A script plants 52 plausible bugs, one at a time. Each one makes a test fail.
 - **For honest numbers.** A test fails if the findings above do not match the output of the study.
-- **From outside.** [`recheck.py`](scripts/recheck.py) recomputes the headline numbers from the published data without using any
-  of the project's code.
+- **From outside.** [`recheck.py`](scripts/recheck.py) recomputes 61 headline figures from the published data, without using any of the
+  project's code.
 
 [testing.md](docs/testing.md) has the commands, benchmarks and security checks.
 

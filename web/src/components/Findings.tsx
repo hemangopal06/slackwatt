@@ -38,9 +38,11 @@ function Claims({ study, names }: { study: Study; names: Map<string, string> }) 
           As filed, their forecasts lose to Slackwatt's on {accuracy.filed_better} grids and win on{" "}
           {accuracy.filed_worse}. But much of their error repeats at the same hour every day. Without it, they
           win {accuracy.unbiased_worse} to {accuracy.unbiased_better} and fit {num(-gain.model.gw, 1)} GW
-          more. Leaving out {timely.left_out.map((c) => names.get(c)).join(" and ")}, which seem to file late,
-          that is {num(-timely.gain.model.gw, 1)} GW and could be chance. Averaging both forecasts beats
-          theirs on {accuracy.average_better} grids and loses on {accuracy.average_worse}.
+          more. When the weeks are redrawn at random, that lead holds {pct(1 - gain.model.ahead)} of the time.{" "}
+          {timely.left_out.map((c) => names.get(c)).join(" and ")} seem to file late, which I noticed
+          afterwards. Without them it is {num(-timely.gain.model.gw, 1)} GW and holds{" "}
+          {pct(1 - timely.gain.model.ahead)} of the time, so it could be chance. Averaging both forecasts
+          beats theirs on {accuracy.average_better} grids and loses on {accuracy.average_worse}.
         </p>
       </div>
       <div>
@@ -251,6 +253,9 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
           })}
         </svg>
       </div>
+      <p className="soft" style={{ marginTop: "0.8rem" }}>
+        PJM files its forecast an hour early. This site moves it to the right hour.
+      </p>
     </div>
   );
 }

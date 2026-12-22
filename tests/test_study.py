@@ -78,6 +78,19 @@ def test_who_is_ahead_depends_on_the_right_comparison() -> None:
     assert same["dm_average"][0] == 0
 
 
+def test_squared_errors_punish_rare_large_misses() -> None:
+    """The operator is 1% off, and 20% off on one day in twenty. We are always 3% off."""
+    df = hourly(400)
+    theirs = np.repeat(np.where(np.arange(400) % 20 == 0, 1.20, 1.01), 24)
+    df = df.with_columns(
+        *((1.03 * pl.col("demand")).alias(c) for c in study.QCOLS),
+        operator_unbiased=pl.Series(df["demand"] * theirs),
+    )
+    row = study.against_operators(df).row(0, named=True)
+    assert row["dm_unbiased"] > 1.96
+    assert row["dm_squared"] < -1.96
+
+
 def test_a_forecast_made_later_shares_none_of_our_misses() -> None:
     df = hourly(400)
     rng = np.random.default_rng(4)
@@ -118,6 +131,19 @@ def test_chosen_margin_meets_both_terms() -> None:
         assert headroom(slack, RHO, d.limit - d.model.upper(other), V).load <= h.load + 2
 
 
+def test_ties_between_margins_can_go_either_way() -> None:
+    """One hour that no forecast saw coming limits the load to 40, whatever the margin."""
+    demand = np.full(1000, 20.0)
+    trigger = Trigger(demand.copy(), np.ones(1000))
+    demand[0] = 60.0
+    limit = np.full(1000, 100.0)
+    picked = {tie: choose_margin(trigger, limit, demand, tie=tie) for tie in (min, None, max)}
+    assert picked[min][0] == 0
+    assert picked[max][0] == 8
+    for _, best in picked.values():
+        assert best.load == pytest.approx(40, abs=1)
+
+
 def test_judging_under_another_limit() -> None:
     d = region(0.02)
     higher = d.under({"MISO": (float(d.limit[0]) + 100, 0.0)})
@@ -125,15 +151,33 @@ def test_judging_under_another_limit() -> None:
     assert b == pytest.approx(a + 100, abs=60)
 
 
+def test_weekly_sums_match_years_put_together_hour_by_hour() -> None:
+    d = region(0.03, (2023,))
+    late = d.week >= 9  # as when a region's data start in March
+    slack, called = (d.limit - d.demand)[late], (d.limit - d.model.upper(0.3))[late]
+    weeks = np.random.default_rng(1).multinomial(53, np.full(53, 1 / 53), 20).astype(np.float64)
+    nothing = 53.0 * np.eye(1, 53)  # one more draw, which hits only a week before the data start
+    *quick, empty = study._resampled(np.r_[weeks, nothing], d.week[late], slack, called, 0.0)
+    assert empty == 0
+    slow = []
+    for counts in weeks:
+        i = np.repeat(np.arange(len(slack)), counts[d.week[late]].astype(np.int64))
+        slow.append(headroom(slack[i], RHO, called[i], V, tol=0.01).load)
+    assert np.ptp(slow) > 40
+    assert quick == pytest.approx(slow, abs=1)
+
+
 def test_bootstrap_intervals_cover_a_real_gain_and_not_zero() -> None:
     d = region(0.03)
     rows = study.run([d], [2023])
     load = dict(rows.select("arm", "load").iter_rows())
-    draws = study.bootstrap_gain([d], rows, [2023], reps=60)
+    draws = study.bootstrap_gain([d], rows, [2023], reps=2000)
     gains = study.gain(rows, draws)
+    assert gains["model"]["lo"] > 0
     for arm in ("model", "combined"):
         b = gains[arm]
-        assert 0 < b["lo"] < b["hi"]
+        assert 0 <= b["lo"] < b["gw"] < b["hi"]
+        assert 0.9 < b["ahead"] <= 1
         assert b["gw"] * 1e3 == pytest.approx(load[f"{arm}_margin"] - load["operator_margin"])
         assert b["lo"] - 0.025 < b["gw"] < b["hi"] + 0.025
     assert gains["model"] != gains["combined"]

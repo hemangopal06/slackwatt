@@ -33,8 +33,8 @@ On 2023 to 2026, forecast by models trained only on earlier years:
 | Outcomes inside the 90% range (target 90%) | 89.8% | not published | not published | |
 
 "Corrected" means without the error that repeats at the same hour every day. [methods.md](methods.md#from-forecast-to-instruction)
-explains how. If you can get your operator's own forecast in time, use it, or the average of both. [results.md](results.md) has every
-region and year.
+explains how. PJM's forecast, filed an hour early, is moved to the right hour in both columns. If you can get your operator's own forecast
+in time, use it, or the average of both. [results.md](results.md) has every region and year.
 
 ## Where it goes wrong
 

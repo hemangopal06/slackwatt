@@ -39,7 +39,7 @@ from slackwatt.calibrate import calibrate
 from slackwatt.evaluate import diebold_mariano, scores, valid_operator
 from slackwatt.headroom import exceedance_rate, headroom, seasonal_limit
 from slackwatt.operators import unbias
-from slackwatt.policy import RHO, Trigger, V, choose_margin
+from slackwatt.policy import RHO, Tie, Trigger, V, choose_margin
 from slackwatt.regions import REGIONS
 
 F64 = npt.NDArray[np.float64]
@@ -48,6 +48,7 @@ ARMS = (
     "hindsight", "operator_point", "operator_margin", "model_point", "model_flat", "model_margin",
     "combined_margin",
 )  # fmt: skip
+GRID = 1000  # loads tried in the bootstrap
 # With a `shared_miss` below this percentage, an operator's forecast does not look like one made the
 # day before. Set after seeing the values: two operators are at 10 or less, the rest at 26 or more.
 LATE = 20.0
@@ -168,7 +169,9 @@ def prepare(forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> lis
     return out
 
 
-def judge(d: RegionData, year: int, rho: float = RHO, v: float = V) -> list[dict[str, Any]]:
+def judge(
+    d: RegionData, year: int, rho: float = RHO, v: float = V, tie: Tie = None
+) -> list[dict[str, Any]]:
     """All arms, one region, one test year."""
     past, now = d.year < year, d.year == year
     slack = d.limit[now] - d.demand[now]
@@ -195,7 +198,7 @@ def judge(d: RegionData, year: int, rho: float = RHO, v: float = V) -> list[dict
         ("model_margin", d.model),
         ("combined_margin", d.combined),
     ):
-        m, h = choose_margin(t.take(past), d.limit[past], d.demand[past], rho, v)
+        m, h = choose_margin(t.take(past), d.limit[past], d.demand[past], rho, v, tie)
         add(arm, h.load, m, d.limit[now] - t.take(now).upper(m))
     return rows
 
@@ -206,9 +209,11 @@ def _share(load: float, called: F64) -> float:
     return float(np.mean(np.clip(load - np.maximum(called, 0), 0, None)) / load)
 
 
-def run(data: list[RegionData], years: list[int], rho: float = RHO, v: float = V) -> pl.DataFrame:
+def run(
+    data: list[RegionData], years: list[int], rho: float = RHO, v: float = V, tie: Tie = None
+) -> pl.DataFrame:
     with ThreadPoolExecutor() as pool:
-        jobs = [pool.submit(judge, d, y, rho, v) for d in data for y in years]
+        jobs = [pool.submit(judge, d, y, rho, v, tie) for d in data for y in years]
         return pl.DataFrame([r for j in jobs for r in j.result()], infer_schema_length=None)
 
 
@@ -234,8 +239,37 @@ def totals(rows: pl.DataFrame) -> dict[str, dict[str, float]]:
     }
 
 
+def _resampled(weeks: F64, week: npt.NDArray[np.int64], slack: F64, called: F64, top: float) -> F64:
+    """Headroom for each row of `weeks`, which says how often each week of the year was drawn.
+
+    Both terms are sums over hours. So they are added up by week once, for a grid of loads, and a
+    draw only changes how often each week counts. Bisection then runs on the grid, for all draws
+    at once, and the result is rounded down to it. `top` is where the grid ends at first.
+    """
+    told, room = (np.maximum(x, 0.0).astype(np.float32)[:, None] for x in (called, slack))
+    starts = np.flatnonzero(np.r_[True, np.diff(week) != 0])
+    weeks = weeks[:, week[starts]]
+    total = weeks @ np.diff(np.r_[starts, len(week)])
+    top = max(top, 1.0)  # doubling zero would never end
+    while True:
+        load = np.linspace(0, top, GRID + 1, dtype=np.float32)
+        drawn = np.minimum(load, told)
+        lost = np.add.reduceat(load - drawn, starts, dtype=np.float64)
+        over = np.add.reduceat(drawn > room, starts, dtype=np.float64)
+        lo, hi = np.zeros(len(weeks), np.int64), np.full(len(weeks), GRID + 1)
+        while (hi - lo > 1).any():
+            mid = (lo + hi) // 2
+            ok = total > 0  # weeks without data would allow any load
+            ok &= (weeks * lost.T[mid]).sum(1) <= RHO * load[mid] * total
+            ok &= (weeks * over.T[mid]).sum(1) <= V * total
+            lo, hi = np.where(ok, mid, lo), np.where(ok, hi, mid)
+        if lo.max() < GRID:
+            return load[lo].astype(np.float64)
+        top *= 2
+
+
 def bootstrap_gain(
-    data: list[RegionData], rows: pl.DataFrame, years: list[int], reps: int = 1000, seed: int = 5
+    data: list[RegionData], rows: pl.DataFrame, years: list[int], reps: int = 20_000, seed: int = 5
 ) -> dict[str, F64]:
     """Per region, `reps` draws of the headroom in GW that model_margin (first column) and
     combined_margin (second) add to operator_margin.
@@ -243,23 +277,19 @@ def bootstrap_gain(
     Resamples whole weeks within each year, the same weeks in every region because weather is
     shared. Margins stay fixed, so this covers sampling noise, not the choice of margin.
     """
-    margin = {(r["ba"], r["year"], r["arm"]): r["margin"] for r in rows.iter_rows(named=True)}
+    known = {(r["ba"], r["year"], r["arm"]): r for r in rows.iter_rows(named=True)}
     rng = np.random.default_rng(seed)
-    draws = {y: rng.integers(0, 53, (reps, 53)) for y in years}
+    draws = {y: rng.multinomial(53, np.full(53, 1 / 53), reps).astype(np.float64) for y in years}
 
     def one(d: RegionData, y: int) -> F64:
-        now = np.flatnonzero(d.year == y)
-        members = [now[d.week[now] == w] for w in range(53)]
-        out = np.empty((reps, 2))
-        for r in range(reps):
-            i = np.concatenate([members[w] for w in draws[y][r]])
-            slack = d.limit[i] - d.demand[i]
-            got = {}
-            for name, t in (("operator", d.operator), ("model", d.model), ("combined", d.combined)):
-                up = t.center[i] + margin[d.code, y, f"{name}_margin"] * t.scale[i]
-                got[name] = headroom(slack, RHO, d.limit[i] - up, V, tol=1.0).load
-            out[r] = got["model"] - got["operator"], got["combined"] - got["operator"]
-        return out
+        now = d.year == y
+        limit, slack = d.limit[now], d.limit[now] - d.demand[now]
+        top = 2 * known[d.code, y, "hindsight"]["load"]
+        got = {}
+        for name, t in (("operator", d.operator), ("model", d.model), ("combined", d.combined)):
+            called = limit - t.take(now).upper(known[d.code, y, f"{name}_margin"]["margin"])
+            got[name] = _resampled(draws[y], d.week[now], slack, called, top)
+        return np.stack([got["model"] - got["operator"], got["combined"] - got["operator"]], 1)
 
     with ThreadPoolExecutor() as pool:
         jobs = {d.code: [pool.submit(one, d, y) for y in years] for d in data}
@@ -269,8 +299,8 @@ def bootstrap_gain(
 def gain(
     rows: pl.DataFrame, draws: dict[str, F64], leave_out: Collection[str] = ()
 ) -> dict[str, dict[str, float]]:
-    """What model_margin and combined_margin add to operator_margin in GW, with 95% intervals,
-    summed over the regions that are not in `leave_out`."""
+    """What model_margin and combined_margin add to operator_margin in GW, summed over the regions
+    that are not in `leave_out`: with 95% intervals, and the share of draws in which they add."""
     kept = [c for c in draws if c not in leave_out]
     mean = rows.filter(pl.col("ba").is_in(kept)).group_by("ba", "arm").agg(pl.col("load").mean())
     gw = dict(mean.group_by("arm").agg(pl.col("load").sum() / 1e3).iter_rows())
@@ -281,6 +311,7 @@ def gain(
             "gw": gw.get(f"{name}_margin", 0.0) - gw.get("operator_margin", 0.0),
             "lo": float(lo[k]),
             "hi": float(hi[k]),
+            "ahead": float((total[:, k] > 0).mean()),
             "reps": len(total),
         }
         for k, name in enumerate(("model", "combined"))
@@ -292,6 +323,7 @@ def against_operators(df: pl.DataFrame) -> pl.DataFrame:
 
     Asked three times: ours against what the operator filed, ours against that without its steady
     error, and the average of those two against the operator's alone. Negative favors the first.
+    `dm_squared` asks the second question again with squared errors, where large misses count more.
 
     `shared_miss` checks that the operator's forecast was made the day before, as ours was. The same
     weather would then surprise both. So take the tenth of days when ours was furthest off: by how
@@ -310,7 +342,11 @@ def against_operators(df: pl.DataFrame) -> pl.DataFrame:
                 for name, c in (columns | {"average": "average"}).items()
             ),
         )
-        daily = miss.group_by("day").agg(pl.exclude("demand").mean()).sort("day")
+        daily = miss.group_by("day").agg(
+            pl.exclude("demand").mean(),
+            pl.col("ours", "unbiased").pow(2).mean().name.suffix("_squared"),
+        )
+        daily = daily.sort("day")
         off = g.group_by("day").agg(
             (pl.col(c) / pl.col("demand") - 1).mean() for c in ("q50", "operator_unbiased")
         )
@@ -329,6 +365,7 @@ def against_operators(df: pl.DataFrame) -> pl.DataFrame:
                 "dm_filed": dm("ours", "filed"),
                 "dm_unbiased": dm("ours", "unbiased"),
                 "dm_average": dm("average", "unbiased"),
+                "dm_squared": dm("ours_squared", "unbiased_squared"),
                 "shared_miss": float(shared),
             }
         )

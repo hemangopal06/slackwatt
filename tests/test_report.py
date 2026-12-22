@@ -118,6 +118,9 @@ def test_files_the_site_and_the_docs_need(site: Path) -> None:
     assert hours["day"].min().year == 2023  # held-out years only
     assert hours.null_count().sum_horizontal().item() == 0
     assert (hours["q05"] <= hours["q95"]).all()
+    earlier = pl.read_parquet(site / "results" / report.EARLIER)
+    assert earlier.schema == hours.schema
+    assert earlier["day"].max() < hours["day"].min()
     readme = (site / "README.md").read_text()
     assert readme.startswith("top\n")
     assert readme.endswith("\nbottom\n")
@@ -126,6 +129,8 @@ def test_files_the_site_and_the_docs_need(site: Path) -> None:
     for name in report.ARM_NAMES.values():
         assert name in page
     assert "nan" not in page.lower()
+    limits = pl.read_csv(site / "results/sensitivity.csv")["limit"].unique()
+    assert sum("tied margins" in x for x in limits) == 2
     arms = pl.read_csv(site / "results/arms.csv")
     assert dict(arms.select("arm", "gw").iter_rows())["hindsight"] == pytest.approx(
         s["arms"]["hindsight"]["gw"], abs=1e-5
@@ -161,7 +166,7 @@ def test_the_known_limit_comes_from_earlier_years(monkeypatch: pytest.MonkeyPatc
     data = [region(0.02, (2021, 2022, 2023, 2024))]
     t = report.known_limit(pl.DataFrame({"valid": days}), data, [2023, 2024])
     assert seen == [datetime(2022, 12, 31), datetime(2023, 12, 31)]
-    assert set(t["limit"]) == {"record so far"}
+    assert set(t["year"]) == {2023, 2024}
 
 
 def test_quantile_layout() -> None:

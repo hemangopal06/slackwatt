@@ -25,6 +25,8 @@ total is 22 separate answers, not one load connected everywhere at once. 2026 en
 | Slackwatt, with its own hourly margin | 51.4 | 51.9 | 82.0 | 19.2 | 1.21 |
 | Both forecasts averaged, with a tuned margin | 55.1 | 55.7 | 87.1 | 18.9 | 1.28 |
 
+PJM files its forecast [an hour early](data.md#what-operators-file). It is moved to the right hour in every row, "as filed" too.
+
 Rows with a margin get the same calibration and the same margin search, so they can be read in pairs. "Corrected" means that the
 operator's steady error at each hour of the day was removed first:
 
@@ -34,12 +36,15 @@ operator's steady error at each hour of the day was removed first:
   "Both forecasts averaged, with a tuned margin".
 
 Compared with the operator's corrected forecast, Slackwatt with its own hourly margin fits -3.1 GW (95% interval
--6.18 to -0.01) and the average of both +0.7 GW (-1.52 to 1.88). The intervals come
-from a week-block bootstrap with 1000 draws and margins held fixed.
+-6.35 to 0.17) and the average of both +0.7 GW (-1.78 to 1.85). The intervals come
+from a week-block bootstrap with 20,000 draws and margins held fixed. The first is ahead of the operators in 3% of the draws, the
+second in 52%. An earlier version of this page used 1,000 draws. They gave -6.18 to -0.01 for the first, which just leaves out
+zero, but they are too few to settle a call this close.
 
 The forecasts filed by ISNE and SOCO do not look as if they were made the day before (see `shared miss`
 [below](#slackwatt-against-each-operators-own-day-ahead-forecast)). Without those regions, the two figures are
--1.3 GW (-4.32 to 1.94) and +0.9 GW (-0.99 to 2.50).
+-1.3 GW (-4.38 to 1.95) and +0.9 GW (-1.18 to 2.57). This was
+noticed only after the results were in, so it is a caution and not a planned test.
 
 The load that Slackwatt sized beforehand broke the limit too often in 67% of region-years and gave up too much energy in
 74%. Hindsight itself allowed 131, 110, 89, 65 GW in 2023 to 2026, so a load that fits earlier years can be
@@ -66,12 +71,19 @@ region), 27 were set in 2026, so that year's tightest hours sit at the limit its
 
 | terms | Operator forecast, as filed | Operator forecast, corrected, with a tuned margin | Slackwatt median, as is | Slackwatt median, with a tuned margin | Slackwatt, with its own hourly margin | Both forecasts averaged, with a tuned margin |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| budget 0.25%, exceedance 0.1%, limit: whole period | 55.3 | 56.3 | 55.5 | 53.9 | 55.7 | 57.7 |
-| budget 0.5%, exceedance 0.01%, limit: whole period | 29.4 | 34.6 | 23.6 | 29.8 | 27.9 | 30.2 |
 | budget 0.5%, exceedance 0.1%, limit: whole period | 47.6 | 55.0 | 45.2 | 50.3 | 51.9 | 55.7 |
-| budget 0.5%, exceedance 0.5%, limit: whole period | 71.9 | 77.3 | 73.8 | 76.6 | 76.5 | 79.1 |
+| budget 0.25%, exceedance 0.1%, limit: whole period | 55.3 | 56.3 | 55.5 | 53.9 | 55.7 | 57.7 |
 | budget 1.0%, exceedance 0.1%, limit: whole period | 41.4 | 55.9 | 36.3 | 49.5 | 52.0 | 55.2 |
+| budget 0.5%, exceedance 0.01%, limit: whole period | 29.4 | 34.6 | 23.6 | 29.8 | 27.9 | 30.2 |
+| budget 0.5%, exceedance 0.5%, limit: whole period | 71.9 | 77.3 | 73.8 | 76.6 | 76.5 | 79.1 |
 | budget 0.5%, exceedance 0.1%, limit: record so far | 39.8 | 47.0 | 37.9 | 40.4 | 41.8 | 45.7 |
+| budget 0.5%, exceedance 0.1%, limit: whole period, smallest of tied margins | 47.6 | 55.0 | 45.2 | 50.9 | 51.9 | 56.0 |
+| budget 0.5%, exceedance 0.1%, limit: whole period, largest of tied margins | 47.6 | 54.8 | 45.2 | 48.4 | 52.2 | 54.4 |
+
+The last two rows are about ties. On the earlier years several margins often allow the same load, because one and the same hour limits
+them all. The search is precise to 1 MW and lets smaller differences decide between them. If it always took the smallest, or the largest,
+margin within 1 MW of the best, averaging both forecasts would add +1.0 or -0.4 GW to the operators' corrected forecast instead of +0.7, and Slackwatt with its own
+hourly margin would fit -3.0 or -2.7 GW instead of -3.1. This was found after the results were in, so the rule was left as it was.
 
 ## Forecast accuracy by model
 
@@ -101,8 +113,8 @@ some of these years; that would favor it.
 
 ## Slackwatt against each operator's own day-ahead forecast
 
-`operator mape` is the error of what the operator filed. `unbiased mape` is the same forecast without its steady error at
-each hour of the day, learned from the four weeks before, a correction any operator could make. `average mape` is the error of
+`operator mape` is the error of what the operator filed, with PJM's moved to the right hour. `unbiased mape` is the same forecast without
+its steady error at each hour of the day, learned from the four weeks before, a correction any operator could make. `average mape` is the error of
 the plain average of that and Slackwatt's median.
 
 The `dm` columns are Diebold-Mariano statistics on daily mean absolute errors in MW. Beyond 1.96 in size, the difference is
@@ -115,7 +127,8 @@ larger than chance at the 5% level.
 | The average of both against the operator, corrected | `dm average` | 15 | 5 |
 
 Negative favors the first. The rest of the 22 regions are too close to call. Without ISNE and SOCO, the last two rows are
-4 to 10 and 15 to 3.
+4 to 10 and 15 to 3. With squared errors, which weigh the largest misses more,
+the second row is 4 to 9.
 
 | ba | mape | operator mape | unbiased mape | average mape | dm filed | dm unbiased | dm average | shared miss |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -145,7 +158,7 @@ Negative favors the first. The rest of the 22 regions are too close to call. Wit
 `shared miss` checks that an operator's forecast was made the day before, as Slackwatt's was. The same weather would then surprise
 both. Take the tenth of days when Slackwatt's average error over the day was largest, too high or too low. `shared miss` is how far the
 operator's corrected forecast was off in the same direction, as a percentage of Slackwatt's miss. Near zero suggests that the filing
-holds something learned later.
+holds something learned later. The line was drawn at 20 after seeing the values.
 
 ## Calibration
 

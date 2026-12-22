@@ -1,11 +1,11 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 104 tests; no downloads needed
+uv run pytest -n auto                          # 107 tests; no downloads needed
 cd web && npm test                             # 15 unit tests of the browser code
 npm run build && npm run e2e                   # 6 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
-uv run python scripts/mutate.py                # 47 deliberate bugs
+uv run python scripts/mutate.py                # 52 deliberate bugs
 uv run python scripts/benchmark.py             # needs the model bundle and the data
 ```
 
@@ -23,28 +23,36 @@ The first three run on every push, along with type checks, linting and a build o
 | [Whole study](../tests/test_report.py) | A broken path from forecasts to published numbers. It runs on a made-up grid where the right ranking is known |
 | [Daily run](../tests/test_pipeline.py) | Train, package, forecast, record, score and export, end to end. Also late data, faulty data, a source that is down and an altered model file |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
-| [Documents](../tests/test_docs.py) | A finding in the README that does not match the study, or a formula or chart that GitHub cannot draw |
+| [Documents](../tests/test_docs.py) | A finding in the README, the methods, the decisions or the model card that does not match the study, or a formula or chart that GitHub cannot draw |
 | [Browser](../web/e2e/site.spec.ts) | A page that does not work, an altered ledger that passes, accessibility faults (axe) or sideways scrolling |
 
 ## Does someone else get the same numbers?
 
-A separate Claude session was given the methods page and the published data, but not the code, and wrote its own solver and
-statistics. It reproduced every headline number the public files allow. [`recheck.py`](../scripts/recheck.py) is that check, tidied: it uses
-nothing from the package and fails if a figure cannot be reproduced. It found one difference, in one region and year. The
-public file is rounded to whole megawatts, and that moved one hour across the limit.
+[`recheck.py`](../scripts/recheck.py) recomputes 61 headline figures from the two published data files: the load in every arm, the loads set in
+advance, forecast errors, counts of better and worse grids, and the intervals. It uses nothing from the package. The one thing it takes
+from the results is each margin, and it checks that no other margin would have allowed even 0.5% more load on the earlier years. It
+fails if a figure cannot be reproduced.
 
-The operators' forecasts were [corrected](decisions.md#an-unfair-comparison-found-late) after that. Another session, told to
-work from the same two things before it opened the code, rebuilt the correction. It got the same errors to within 0.01 points, the
-same counts of better and worse grids, and the same two operators that seem to file late.
+Three Claude sessions other than the one that wrote the project did this first, each with its own code:
 
-Both sessions questioned the wording of findings, and the README and website were corrected. The second one pointed out that the
-operators' lead in headroom rests on three grids, which the results now say. Neither could check the arms that need data from
-before 2023, nor the bootstrap intervals.
+1. **The test years.** The first had the methods page and the test years' data, but not the project's code. It got every headline number that
+   those files allowed at the time.
+2. **The operators' correction,** which was made after that. The second got the same errors, the same counts and the same two operators that seem
+   to file late. This was a weaker check, because it fitted the 28 days to the published values and read one definition in the code. It also
+   pointed out that the operators' lead in headroom rests on three grids.
+3. **Everything, blind.** The third had only the methods page, with the results taken out, and both data files. It wrote its own exact solver,
+   calibration, choice of margins and bootstrap. 347 of its 352 margins were the published ones. The other five were ties, which is how
+   [that issue](results.md#under-other-terms--of-hindsight-kept) was found. Of the loads with the same margin or none, 609 of 611 were within 1%.
+   Its interval for the operators' lead also included zero.
+
+The published files are rounded to whole megawatts. That moves an hour across the limit in the two loads that differ, by 1% and 4%.
+
+The sessions also questioned the wording of findings, and the README and the website were corrected.
 
 ## Would the tests notice?
 
 `scripts/mutate.py` plants one plausible bug at a time in a copy of the code, such as a lag shortened by a day or a margin cut
-in half, and checks that the named tests fail. All 47 are caught. Three were not at first, and each showed which test was
+in half, and checks that the named tests fail. All 52 are caught. Three were not at first, and each showed which test was
 missing or too weak. For example, nothing checked that the average of the two forecasts used both of them.
 
 ## Does the alarm work?
