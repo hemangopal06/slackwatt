@@ -103,7 +103,8 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
             regions[code] = {k: v for k, v in r.items() if k != "raw"}
             if any(x is not None for x in seen):
                 regions[code]["demand"] = seen
-        issues.append({k: e[k] for k in ("target_day", "issued_at", "hash")} | {"regions": regions})
+        shown = ("target_day", "issued_at", "hash", "left_out")
+        issues.append({k: e[k] for k in shown} | {"regions": regions})
 
     fair = s.filter(pl.col("operator_forecast").is_between(0.3 * pl.col("q50"), 3 * pl.col("q50")))
     days = (

@@ -154,7 +154,8 @@ def outlook(
     """Tomorrow's instruction. With `site_mw`, one site's equal share of the regional pool."""
     code, e = _region(region), _latest()
     if code not in e["regions"]:
-        raise HTTPException(404, f"{code} was left out of this forecast because its data was stale")
+        why = e["left_out"].get(code, "missing")
+        raise HTTPException(404, f"{code} was left out of this forecast: its demand data is {why}")
     r = e["regions"][code]
     if r["hours"][-1] + 3600 <= _now().timestamp():
         # Acting on an expired instruction is worse than knowing there is none.

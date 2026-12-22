@@ -75,5 +75,5 @@ after the fact. The second measure fixes the load on earlier years and counts wh
 | Model bundle as a release asset, pinned by SHA-256 | Large binaries stay out of git, and a swapped file is refused | A manual step to release a new model |
 | Static site, solver in the browser | No server to run, secure or pay for, and the simulator answers instantly | The solver exists twice. Shared test cases keep the two equal |
 | GitHub Actions as the scheduler | No account or secret beyond the repository | Scheduled runs can start late, so there is a second run at 18:50 |
-| Stop when inputs are stale | A gap in the record is honest. A forecast from old data is not | Some days may be missing |
+| Stop when inputs are stale, and leave out a region whose feed is faulty | A gap in the record is honest. A forecast from old or broken data is not. The rule was added after a rehearsal, when EIA's December 2026 figures for Salt River Project swung between 1,000 and 4,900 MW | Some days and regions may be missing |
 | An API in a container as well | Other programs can ask for an instruction for their own size of load | It is not hosted. You run it |

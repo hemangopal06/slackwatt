@@ -12,6 +12,7 @@ from slackwatt.evaluate import diebold_mariano, pinball
 from slackwatt.headroom import exceedance_rate, headroom
 from slackwatt.models import QUANTILES
 from slackwatt.policy import RHO, Trigger, V, choose_margin
+from slackwatt.regions import REGIONS
 
 
 def region(error: float, years: tuple[int, ...] = (2021, 2022, 2023)) -> study.RegionData:
@@ -64,10 +65,10 @@ def test_averaging_two_forecasts_helps_when_their_errors_differ() -> None:
         0, named=True
     )
     assert row["combined_mape"] < min(row["operator_mape"], row["model_mape"])
-    assert row["dm_t"] < -1.96
+    assert row["dm_combined"] < -1.96
     # Averaging a forecast with itself changes nothing, and must not look like a gain.
     same = study.combination([replace(d, operator=operator, combined=operator)], [2023])
-    assert same["dm_t"][0] == 0
+    assert same["dm_combined"][0] == 0
 
 
 def test_a_perfect_forecast_recovers_hindsight() -> None:
@@ -173,3 +174,16 @@ def test_diebold_mariano_size_and_power() -> None:
     assert 0.02 < np.mean(null) < 0.1
     a = rng.normal(0, 1, 400)
     assert diebold_mariano(a, a + 0.3 + rng.normal(0, 1, 400))[1] < -1.96
+
+
+def test_when_records_were_set() -> None:
+    """Two per region: the April-October peak in 2023 and the November-March peak in 2024."""
+    hours = pl.datetime_range(
+        datetime(2023, 1, 1, 12), datetime(2024, 12, 30, 12), "1d", eager=True
+    )
+    peak = {datetime(2023, 7, 1, 12): 9.0, datetime(2024, 1, 15, 12): 8.0}
+    one = pl.DataFrame({"valid": hours}).with_columns(
+        pl.col("valid").replace_strict(peak, default=1.0).alias("demand")
+    )
+    demand = pl.concat([one.with_columns(pl.lit(c).alias("ba")) for c in REGIONS])
+    assert study.record_years(demand) == {2023: len(REGIONS), 2024: len(REGIONS)}

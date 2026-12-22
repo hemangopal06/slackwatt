@@ -26,6 +26,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             "issued_at": "2026-12-24T17:20:00Z",
             "model": "test",
             "regions": {"MISO": region},
+            "left_out": {"PJM": "faulty"},
         },
     )
     study = {"regions": [{"ba": "MISO", "margin": 1.0}]}
@@ -51,6 +52,11 @@ def test_outlook_gives_a_site_its_share(client: TestClient) -> None:
     assert [h["may_draw_mw"] for h in r["hours"]] == [4, 1, 4]
     assert [h["curtailed"] for h in r["hours"]] == [False, True, False]
     assert len(r["ledger_hash"]) == 64
+
+
+def test_a_region_left_out_says_why(client: TestClient) -> None:
+    r = client.get("/v1/outlook/PJM")
+    assert r.json()["detail"].endswith("its demand data is faulty")
 
 
 @pytest.mark.parametrize(

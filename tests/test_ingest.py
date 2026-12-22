@@ -29,14 +29,14 @@ def test_mos_with_no_rows(text: str) -> None:
     assert mos.parse(text).is_empty()
 
 
-def test_mos_waits_when_asked_to(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mos_paces_itself_and_waits_when_asked_to(monkeypatch: pytest.MonkeyPatch) -> None:
     waits: list[float] = []
     monkeypatch.setattr(mos.time, "sleep", waits.append)
     replies = iter([httpx.Response(429), httpx.Response(200, text=MOS)])
     with httpx.Client(transport=httpx.MockTransport(lambda _: next(replies))) as client:
         df = mos.fetch(client, "KMSP", datetime(2026, 12, 20), datetime(2026, 12, 21))
     assert df.height == 2
-    assert waits == [5]
+    assert waits == [mos.PAUSE, 5, mos.PAUSE]
 
 
 def test_mos_gives_up_loudly(monkeypatch: pytest.MonkeyPatch) -> None:

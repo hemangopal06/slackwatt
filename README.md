@@ -25,9 +25,28 @@ built only from public data does better than the forecasts grid operators alread
 ## What I found
 
 <!-- results:start -->
+| The load steps aside based on | Largest load, GW | Of hindsight | Load set in advance, GW | Hours over the limit a year |
+| --- | ---: | ---: | ---: | ---: |
+| Perfect hindsight | 98.9 | 100% | 123.9 | 0.0 |
+| Operator forecast, as is | 46.1 | 47% | 63.7 | 32.7 |
+| Operator forecast, with a tuned margin | 49.2 | 50% | 85.7 | 28.0 |
+| Slackwatt median, as is | 44.7 | 45% | 58.9 | 32.2 |
+| Slackwatt median, with the same tuned margin | 49.7 | 50% | 81.0 | 19.3 |
+| Slackwatt, with its own hourly margin | 51.4 | 52% | 82.0 | 19.2 |
+| Operator and Slackwatt averaged, with a tuned margin | 50.7 | 51% | 84.8 | 21.9 |
 <!-- results:end -->
 
-FINDINGS
+- **About half survives.** Perfect hindsight allows 99 GW of flexible load on average. Acting on a day-ahead forecast leaves 51.
+- **It is getting harder.** The share kept fell from 62% in 2023 to 24% in 2026. That year set 27 of the 44 seasonal records
+  (two per grid), so its tightest hours sit right at the limit.
+- **A more accurate forecast bought little extra room.** Slackwatt's error is lower than the operators' published forecasts on
+  11 grids and higher on 4. The 2.1 GW it gained could be chance (95% interval -1.3 to 4.6).
+- **The two forecasts are better together.** After removing steady bias from both, their average beats the operator's own on 18
+  of 22 grids. It is worse on 3.
+- **Past years flatter the next one.** A load sized on earlier years broke the record in 19 hours a year. The terms allowed 9. The
+  live loads are sized the same way, so expect the same of them.
+
+[results.md](docs/results.md) has every year, grid and variation, including the ones where operators do better.
 
 ## How it works
 

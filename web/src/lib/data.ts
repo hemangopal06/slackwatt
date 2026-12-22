@@ -24,6 +24,8 @@ export interface Issue {
   issued_at: string;
   hash: string;
   regions: Record<string, Call>;
+  /** Grids with no forecast that day, and why. */
+  left_out: Record<string, "late" | "faulty">;
 }
 
 export interface DayScore {
@@ -71,6 +73,8 @@ export interface Study {
   accuracy: { mape: number; operator_mape: number; better: number; worse: number; cover90: number };
   models: { name: string; mape: number; pinball: number }[];
   replication: { budget: number; ours: number; published: number }[];
+  /** How many of the 44 seasonal records each year set. */
+  records: Record<string, number>;
   years: { year: number; arm: string; gw: number; share: number }[];
   regions: RegionResult[];
 }

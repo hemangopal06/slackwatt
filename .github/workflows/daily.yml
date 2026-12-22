@@ -8,7 +8,7 @@ concurrency: { group: daily, cancel-in-progress: false }
 permissions: { contents: read }
 env:
   BUNDLE_TAG: model-2026-12
-  BUNDLE_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
+  BUNDLE_SHA256: "c0566f1357fa9bada50dc7f8266aa527df002706f9004d3ad97ae4fe7bc8f094"
 jobs:
   forecast:
     runs-on: ubuntu-latest

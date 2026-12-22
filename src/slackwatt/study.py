@@ -68,18 +68,32 @@ class RegionData:
         return replace(self, limit=np.where(self.warm, *lim[self.code]))
 
 
+def _since_2016(demand: pl.DataFrame, code: str) -> pl.DataFrame:
+    local = pl.col("valid").dt.replace_time_zone("UTC").dt.convert_time_zone(REGIONS[code].tz)
+    return demand.filter(
+        pl.col("ba") == code, pl.col("demand").is_not_null(), local.dt.year() >= 2016
+    ).with_columns(local.dt.month().alias("m"), local.dt.year().alias("y"))
+
+
 def limits(demand: pl.DataFrame) -> dict[str, tuple[float, float]]:
     """(April-October, November-March) record demand for each region since 2016."""
     out = {}
-    for code, r in REGIONS.items():
-        local = pl.col("valid").dt.replace_time_zone("UTC").dt.convert_time_zone(r.tz)
-        d = demand.filter(
-            pl.col("ba") == code, pl.col("demand").is_not_null(), local.dt.year() >= 2016
-        ).with_columns(local.dt.month().alias("m"))
+    for code in REGIONS:
+        d = _since_2016(demand, code)
         lim = seasonal_limit(d["demand"].to_numpy(), m := d["m"].to_numpy())
         warm = (m >= 4) & (m <= 10)
         out[code] = (float(lim[warm][0]), float(lim[~warm][0]))
     return out
+
+
+def record_years(demand: pl.DataFrame) -> dict[int, int]:
+    """How many of the records in `limits`, two per region, were set in each calendar year."""
+    years = [
+        half.sort("demand")["y"][-1]
+        for code in REGIONS
+        for _, half in _since_2016(demand, code).group_by(pl.col("m").is_between(4, 10))
+    ]
+    return {int(y): years.count(y) for y in sorted(set(years))}
 
 
 def from_point(df: pl.DataFrame, column: str) -> pl.DataFrame:
@@ -209,7 +223,7 @@ def totals(rows: pl.DataFrame) -> dict[str, dict[str, float]]:
 
 
 def bootstrap_gain(
-    data: list[RegionData], rows: pl.DataFrame, years: list[int], reps: int = 200, seed: int = 5
+    data: list[RegionData], rows: pl.DataFrame, years: list[int], reps: int = 1000, seed: int = 5
 ) -> dict[str, float]:
     """95% interval for the extra headroom of model_margin over operator_margin, in GW.
 
@@ -260,7 +274,7 @@ def against_operators(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def combination(data: list[RegionData], years: list[int]) -> pl.DataFrame:
-    """Does averaging our forecast with the operator's beat the operator's alone?
+    """Is ours, or the average of ours and the operator's, better than the operator's alone?
 
     All three medians have had their steady bias removed by the same rolling calibration, so a
     gain here is not just a correction the operator could have made by itself.
@@ -275,7 +289,8 @@ def combination(data: list[RegionData], years: list[int]) -> pl.DataFrame:
             miss = np.abs(t.center[now] - d.demand[now])
             row[f"{name}_mape"] = float(100 * np.mean(miss / d.demand[now]))
             daily[name] = np.bincount(at, miss) / np.bincount(at)
-        row["dm_t"] = diebold_mariano(daily["combined"], daily["operator"])[1]
+        row["dm_model"] = diebold_mariano(daily["model"], daily["operator"])[1]
+        row["dm_combined"] = diebold_mariano(daily["combined"], daily["operator"])[1]
         out.append(row | {"days": len(days)})
     return pl.DataFrame(out)
 

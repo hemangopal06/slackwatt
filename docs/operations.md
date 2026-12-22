@@ -66,10 +66,14 @@ At 17:20 the job waits for all 22 regions. If any input is late it stops quietly
 goes ahead with at least 18 regions and leaves the late ones out. If that also fails, an issue titled "Daily forecast
 failed" is opened with a link to the run.
 
+A region is also left out, without waiting, when more than a tenth of its readings over the past week are missing or were
+rejected by the cleaning rules. On 2021 to 2026 that would have dropped 0.55% of region-days, whose error averaged 7.1%
+against 3.0% for the rest. Each entry in the record names the regions it left out and says why.
+
 | Message | Meaning | What to do |
 | --- | --- | --- |
 | `StaleInputsError: 12Z weather run` | The archive has not received this morning's run | Nothing. If it repeats, check the [archive](https://mesonet.agron.iastate.edu/mos/) |
-| `StaleInputsError: demand` | EIA has not published yesterday for more than four regions | Nothing. If it lasts days, check EIA's [status page](https://www.eia.gov/electricity/gridmonitor/) |
+| `StaleInputsError: demand` | EIA's data are late, or faulty, for more than four regions | Nothing. If it lasts days, check EIA's [grid monitor](https://www.eia.gov/electricity/gridmonitor/) |
 | `bundle.tar.gz: FAILED` | The release file is not the one `daily.yml` names | Do not bypass. Rebuild and re-release |
 | `will not write` a day | That day already has a forecast | Nothing. The ledger refuses second versions by design |
 | `does not follow the entry before it` | The ledger was edited | Restore the file from git history |

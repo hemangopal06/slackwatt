@@ -49,7 +49,8 @@ def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
     q = fc.select(QCOLS).to_numpy()
     assert (np.diff(q, axis=1) >= 0).all()
 
-    body = live.entry(fc, terms, DAY, datetime(2024, 11, 9, 17, 20, tzinfo=UTC), ident)
+    issued = datetime(2024, 11, 9, 17, 20, tzinfo=UTC)
+    body = live.entry(fc, terms, DAY, issued, ident, {"SRP": "faulty"})
     record = tmp_path / "record"
     ledger.append(record, body)
     (record / ".git").mkdir()
@@ -71,6 +72,7 @@ def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
     assert page["scores"][0]["regions"] == len(REGIONS)
     assert page["scores"][0]["operator_mape"] == pytest.approx(1.0, abs=0.01)
     assert len(page["issues"][0]["regions"]["PJM"]["demand"]) == 24
+    assert page["issues"][0]["left_out"] == {"SRP": "faulty"}
     assert (out / "ledger/2024/2024-11-10.json").read_bytes() == ledger.files(record)[
         0
     ].read_bytes()
@@ -126,17 +128,37 @@ def inputs() -> tuple[pl.DataFrame, pl.DataFrame]:
 
 
 def test_fresh_inputs_pass(inputs: tuple[pl.DataFrame, pl.DataFrame]) -> None:
-    assert live.check_inputs(*inputs, date(2024, 11, 9)) == list(REGIONS)
+    assert live.check_inputs(*inputs, date(2024, 11, 9), len(REGIONS)) == {}
 
 
 def test_one_late_region_is_left_out(inputs: tuple[pl.DataFrame, pl.DataFrame]) -> None:
     demand, weather = inputs
     late = (pl.col("ba") == "TVA") & (pl.col("valid") > datetime(2024, 11, 8))
-    fresh = live.check_inputs(demand.filter(~late), weather, date(2024, 11, 9))
-    assert set(REGIONS) - set(fresh) == {"TVA"}
+    assert live.check_inputs(demand.filter(~late), weather, date(2024, 11, 9)) == {"TVA": "late"}
     # The first run of the day waits for everyone.
     with pytest.raises(live.StaleInputsError, match="TVA"):
         live.check_inputs(demand.filter(~late), weather, date(2024, 11, 9), len(REGIONS))
+
+
+def test_a_faulty_feed_is_left_out_without_waiting(
+    inputs: tuple[pl.DataFrame, pl.DataFrame],
+) -> None:
+    demand, weather = inputs
+
+    def rejected(hours: int, *codes: str) -> pl.DataFrame:
+        end = datetime(2024, 11, 6)
+        gap = pl.col("ba").is_in(codes) & (pl.col("valid") < end)
+        gap &= pl.col("valid") >= end - timedelta(hours=hours)
+        value = pl.when(gap).then(None).otherwise(pl.col("demand"))
+        return demand.with_columns(value.alias("demand"))
+
+    today = date(2024, 11, 9)
+    # A tenth of a week is 16.8 hours.
+    assert live.check_inputs(rejected(16, "SRP"), weather, today, len(REGIONS)) == {}
+    left = live.check_inputs(rejected(17, "SRP"), weather, today, len(REGIONS))
+    assert left == {"SRP": "faulty"}
+    with pytest.raises(live.StaleInputsError, match=r"faulty for .*AZPS"):
+        live.check_inputs(rejected(17, *sorted(REGIONS)[:5]), weather, today)
 
 
 def test_stale_inputs_stop_the_run(inputs: tuple[pl.DataFrame, pl.DataFrame]) -> None:

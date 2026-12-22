@@ -42,10 +42,10 @@ The forecast for local day $T$ is issued on day $T-1$ at about 17:20 UTC.
 
 [`test_leakage.py`](../tests/test_leakage.py) corrupts every value after these cut-offs and checks that no
 feature changes. Features that look back count local days, not hours: "two days ago" is the same clock hour on $T-2$. That
-keeps them before the cut-off on 25-hour days and in step with people's routines when the clocks change. Weather comes from an archive of forecasts *as issued*. A backtest that uses observed weather is
-assuming a perfect weather forecast.
+keeps them before the cut-off on 25-hour days and in step with people's routines when the clocks change. Weather comes from
+an archive of forecasts *as issued*. A backtest that uses observed weather is assuming a perfect weather forecast.
 
-One leak remains and is small. Cleaning uses medians centred on each hour, so the backtest's idea of which
+One leak remains and is small. Cleaning uses medians centered on each hour, so the backtest's idea of which
 readings were faulty draws on a few later days. Repeating the cleaning with data cut off at the issue time, for 60
 random days, gave a different answer for 0.044% of the hours in the week before: a reading kept in one case and dropped
 in the other, or changed by more than 1%.
@@ -117,7 +117,10 @@ the correction is too small to be a guarantee. The breach rate that followed is 
   decide what can connect. None are modeled.
 - Loads are hypothetical and added to one region at a time.
 - The historical demand has been revised since it was first published. The live forecast sees the first version.
-- The operator forecasts are those filed with EIA. Operators may hold better ones, and theirs are issued at times we do
+- The operator forecasts are those filed with EIA. Operators may hold better ones. Theirs are issued at times we do
   not know, so they may have seen later information than ours.
+- The operators' forecasts may not be public in time to use. EIA's bulk file, checked once at 01:36 UTC on 22 December 2026,
+  held them only through the end of 21 December, eight hours after our forecast for the 22nd was due. EIA's other feeds were
+  not checked. Read the arms that use them as what an operator could do.
 - Station weights are rough, hand-set population shares.
 - The test set contains one realization of four years of weather. A 1-in-20-year cold snap may not be in it.

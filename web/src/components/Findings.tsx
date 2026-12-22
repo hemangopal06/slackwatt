@@ -5,6 +5,41 @@ import { REPO } from "../lib/repo";
 import { useWidth } from "../lib/useWidth";
 import { Scroll } from "./Scroll";
 
+const HOURS_A_YEAR = 8766;
+
+/** The study in four sentences. Every number comes from study.json. */
+function Claims({ study }: { study: Study }) {
+  const { arms, gain, accuracy, records } = study;
+  const kept = study.years.filter((y) => y.arm === "model_margin");
+  const [first, last] = [kept[0], kept[kept.length - 1]];
+  const all = Object.values(records).reduce((a, b) => a + b, 0);
+  const signed = (x: number) => num(x, 1).replace("-", "−");
+  return (
+    <div className="limits" style={{ marginBottom: "2.2rem" }}>
+      <p>
+        <b>About half survives.</b> With perfect hindsight, flexible load could have averaged{" "}
+        {num(arms.hindsight.gw)} GW. Acting on Slackwatt's day-ahead forecast, {num(arms.model_margin.gw)} GW
+        is left.
+      </p>
+      <p>
+        <b>It is getting harder.</b> The share kept fell from {pct(first.share)} in {first.year} to{" "}
+        {pct(last.share)} in {last.year}. That year set {records[last.year] ?? 0} of the {all} seasonal
+        records, so its tightest hours sit right at the limit.
+      </p>
+      <p>
+        <b>Better forecasts bought little room.</b> Slackwatt's error is lower than what operators publish on{" "}
+        {accuracy.better} grids and higher on {accuracy.worse}. The extra load that gained, {signed(gain.gw)}{" "}
+        GW, could be chance: the 95% interval runs from {signed(gain.lo)} to {signed(gain.hi)}.
+      </p>
+      <p>
+        <b>Past years flatter the next one.</b> A load sized on earlier years broke the record in{" "}
+        {num(arms.model_margin.commit_hours_over)} hours a year. The terms allowed{" "}
+        {num(study.v * HOURS_A_YEAR)}. The loads on the board above are sized the same way.
+      </p>
+    </div>
+  );
+}
+
 const ARMS: { id: string; label: string; tone: string }[] = [
   { id: "hindsight", label: "Perfect hindsight, as most studies assume", tone: "" },
   { id: "model_margin", label: "Slackwatt's forecast, with a safety margin", tone: "ours" },
@@ -196,8 +231,13 @@ export function Findings({ study, regions }: { study: Study; regions: RegionMeta
     <section id="found">
       <header>
         <h2>What I found</h2>
-        <p>TEXT</p>
+        <p>
+          Studies of flexible load usually let it see the future. This one replays{" "}
+          {study.period[0].slice(0, 4)} to {study.period[1].slice(0, 4)} on 22 grids, using only forecasts
+          that existed the day before.
+        </p>
       </header>
+      <Claims study={study} />
       <div className="two">
         <Arms study={study} />
         <Errors rows={rows} names={names} />

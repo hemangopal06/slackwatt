@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 URL = "https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py"
 RUN_HOURS = (6, 12)  # 12Z is what we use; 06Z is the fallback when a 12Z run is missing.
+PAUSE = 2.5  # seconds before each request; closer together, the archive sometimes answers 429
 SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
     "station": pl.String,
     "run": pl.Datetime("us"),
@@ -59,7 +60,7 @@ def parse(text: str) -> pl.DataFrame:
 
 
 def fetch(client: httpx.Client, station: str, start: datetime, end: datetime) -> pl.DataFrame:
-    """Fetch GFS MOS for one station over [start, end], backing off when asked to."""
+    """Fetch GFS MOS for one station over [start, end], paced, and backing off when asked to."""
     params = {
         "station": station,
         "model": "GFS",
@@ -68,6 +69,7 @@ def fetch(client: httpx.Client, station: str, start: datetime, end: datetime) ->
         "format": "csv",
     }
     for attempt in range(6):
+        time.sleep(PAUSE)
         try:
             r = client.get(URL, params=params)
             if r.status_code == httpx.codes.OK:
@@ -79,7 +81,7 @@ def fetch(client: httpx.Client, station: str, start: datetime, end: datetime) ->
     raise RuntimeError(f"MOS download failed for {station} from {start.date()}")
 
 
-def backfill(out: Path, stations: Iterable[str], years: Iterable[int], pause: float = 0.3) -> None:
+def backfill(out: Path, stations: Iterable[str], years: Iterable[int]) -> None:
     """Download station-years one at a time. The archive is a free university service, so this is
     deliberately serial. Finished files are skipped, so it can be stopped and resumed."""
     out.mkdir(parents=True, exist_ok=True)
@@ -96,4 +98,3 @@ def backfill(out: Path, stations: Iterable[str], years: Iterable[int], pause: fl
                 df.write_parquet(tmp)
                 tmp.replace(path)
                 log.info("MOS %s %s: %d rows", station, year, df.height)
-                time.sleep(pause)

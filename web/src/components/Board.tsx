@@ -49,6 +49,23 @@ function Row(props: { meta: RegionMeta; call: Call; open: boolean; toggle: () =>
   );
 }
 
+/** Which grids have no row today, and why. */
+function LeftOut({ codes, names }: { codes: Record<string, string>; names: Map<string, string> }) {
+  const list = (why: string) =>
+    Object.keys(codes)
+      .filter((c) => codes[c] === why)
+      .map((c) => names.get(c) ?? c)
+      .join(", ");
+  const [faulty, late] = [list("faulty"), list("late")];
+  if (!faulty && !late) return null;
+  return (
+    <p className="soft">
+      {faulty && `No forecast for ${faulty}: too much of the past week's demand data is missing or faulty. `}
+      {late && `No forecast for ${late}: yesterday's demand data had not arrived.`}
+    </p>
+  );
+}
+
 const COUNTS = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 const count = (n: number) => COUNTS[n] ?? String(n);
 
@@ -165,6 +182,7 @@ export function Board({ live, regions }: { live: Live; regions: RegionMeta[] }) 
           </Fragment>
         ))}
       </section>
+      <LeftOut codes={issue.left_out} names={new Map(regions.map((r) => [r.code, r.name]))} />
     </>
   );
 }

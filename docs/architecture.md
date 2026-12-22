@@ -92,5 +92,5 @@ The solver exists twice, in Python and TypeScript, because the website simulates
 | --- | --- | --- |
 | Code, results, backtest table | `main` | Reviewed and versioned together |
 | Issued forecasts | `record` branch | The daily job can write here without touching code |
-| Trained model | GitHub Release, pinned by tag | About 100 MB of binaries do not belong in git history |
+| Trained model | GitHub Release, pinned by SHA-256 | 19 MB of binaries per release do not belong in git history |
 | Website | GitHub Pages | Free, static, nothing to keep running |

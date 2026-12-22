@@ -26,3 +26,26 @@ def test_readme_matches_the_study() -> None:
     study = json.loads(STUDY.read_text(encoding="utf-8"))
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert readme_block(study) in readme
+
+
+@pytest.mark.skipif(not STUDY.exists(), reason="the study has not been run")
+def test_findings_quote_the_study() -> None:
+    """The conclusions are written by hand. The numbers in them have to be the study's."""
+    s = json.loads(STUDY.read_text(encoding="utf-8"))
+    arm, gain, acc, both = s["arms"], s["gain"], s["accuracy"], s["combination"]
+    kept = [y for y in s["years"] if y["arm"] == "model_margin"]
+    first, last = kept[0], kept[-1]
+    text = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    for claim in (
+        f"allows {arm['hindsight']['gw']:.0f} GW of flexible load on average",
+        f"a day-ahead forecast leaves {arm['model_margin']['gw']:.0f}.",
+        f"from {first['share']:.0%} in {first['year']} to {last['share']:.0%} in {last['year']}",
+        f"set {s['records'][str(last['year'])]} of the {sum(s['records'].values())} seasonal",
+        f"on {acc['better']} grids and higher on {acc['worse']}.",
+        f"The {gain['gw']:.1f} GW it gained",
+        f"(95% interval {gain['lo']:.1f} to {gain['hi']:.1f})",
+        f"on {both['combined_better']} of 22 grids. It is worse on {both['combined_worse']}.",
+        f"in {arm['model_margin']['commit_hours_over']:.0f} hours a year",
+        f"The terms allowed {s['v'] * 8766:.0f}.",
+    ):
+        assert claim in text, claim

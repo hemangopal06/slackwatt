@@ -33,7 +33,9 @@ from slackwatt.regions import REGIONS, STATIONS
 log = logging.getLogger(__name__)
 
 MIN_STATIONS = 0.9  # share of stations whose 12Z run must have arrived
-MIN_REGIONS = 18  # regions with fresh demand needed before anything is issued
+MIN_REGIONS = 18  # regions with usable demand needed before anything is issued
+MAX_REJECTED = 0.1  # share of a region's readings that may be missing or rejected over a week
+WEEK = 168
 PUBLISHED = ("q05", "q50", "q95")
 
 
@@ -77,24 +79,31 @@ def fetch_weather(today: date, days: int = 11) -> pl.DataFrame:
 
 def check_inputs(
     demand: pl.DataFrame, weather: pl.DataFrame, today: date, at_least: int = MIN_REGIONS
-) -> list[str]:
-    """Regions fit to forecast. Raises when the sources are too stale to issue anything."""
+) -> dict[str, str]:
+    """Regions to leave out today: "late" if yesterday has not arrived, "faulty" if cleaning had to
+    reject much of the past week. Raises when too little is left to issue anything.
+
+    `at_least` counts regions that have arrived, so the first run of the day can wait for late
+    ones. It does not wait for faulty ones, which can stay that way for weeks.
+    """
     run = datetime.combine(today, time(12))
     have = weather.filter(pl.col("run") == run)["station"].n_unique()
     if have < MIN_STATIONS * len(STATIONS):
         raise StaleInputsError(f"12Z weather run: {have} of {len(STATIONS)} stations")
+    known = demand.filter(pl.col("demand").is_not_null())
     # Yesterday ends between 04Z and 08Z today, so this tolerates a few late hours.
-    recent = (
-        demand.filter(pl.col("demand").is_not_null())
-        .group_by("ba")
-        .agg(pl.col("valid").max().alias("last"))
-        .filter(pl.col("last") >= run - timedelta(hours=16))
-    )
-    fresh = set(recent["ba"])
-    if len(fresh) < at_least:
-        late = ", ".join(sorted(set(REGIONS) - fresh))
-        raise StaleInputsError(f"demand: not up to date for {late}")
-    return [c for c in REGIONS if c in fresh]
+    fresh = known.filter(pl.col("valid") >= run - timedelta(hours=16))["ba"].unique()
+    late = sorted(set(REGIONS) - set(fresh))
+    if len(REGIONS) - len(late) < at_least:
+        raise StaleInputsError(f"demand: not up to date for {', '.join(late)}")
+    # When cleaning rejects many readings, the ones it kept are suspect as well.
+    end = run - timedelta(hours=8)
+    week = known.filter(pl.col("valid").is_between(end - timedelta(hours=WEEK), end, closed="left"))
+    kept = dict(week.group_by("ba").len().iter_rows())
+    faulty = [c for c in REGIONS if c not in late and kept.get(c, 0) < (1 - MAX_REJECTED) * WEEK]
+    if len(REGIONS) - len(late) - len(faulty) < MIN_REGIONS:
+        raise StaleInputsError(f"demand: late or faulty for {', '.join([*late, *faulty])}")
+    return dict.fromkeys(late, "late") | dict.fromkeys(faulty, "faulty")
 
 
 def raw_from_ledger(entries: Sequence[ledger.Entry]) -> pl.DataFrame:
@@ -135,7 +144,12 @@ def forecast(
 
 
 def entry(
-    fc: pl.DataFrame, terms: dict[str, Terms], day: date, issued: datetime, model_id: str
+    fc: pl.DataFrame,
+    terms: dict[str, Terms],
+    day: date,
+    issued: datetime,
+    model_id: str,
+    left_out: dict[str, str] | None = None,
 ) -> ledger.Entry:
     """The ledger body: forecasts and the instruction each region's flexible load receives."""
     if not fc["calibrated"].all():
@@ -163,6 +177,7 @@ def entry(
         "model": model_id,
         "version": __version__,
         "regions": regions,
+        "left_out": left_out or {},
     }
 
 
