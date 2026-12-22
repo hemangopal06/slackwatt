@@ -39,9 +39,11 @@ On 2023 to 2026, forecast by models trained only on earlier years:
 
 - **Extreme peaks.** The highest hours of a year are usually under-forecast. Hours picked because demand turned out high will
   always look that way to some degree, but the calibration tables show how much.
-- **Rare storms.** Winter Storm Elliott in December 2022 was missed by this model and by the operators.
-- **Holidays that move and one-off events.** The model sees few examples of each.
-- **Large regions.** MISO and SPP are described by at most seven weather stations each.
+- **Rare storms.** In Winter Storm Elliott, on 24 December 2022, half the regions had an hour forecast more than 10% too low. The
+  operators did somewhat better. A storm is when a forecast matters most.
+- **Holidays observed on another day.** The calendar knows only a holiday's own date. The two worst days since 2021 were 5 July 2021
+  and 26 December 2022, both Mondays standing in for a Sunday holiday. [results.md](results.md#its-worst-days) lists the worst ten.
+- **Large regions.** Six weather stations stand for all of MISO, from Minnesota to Louisiana, and four for SPP.
 - **Changed or faulty reporting.** If an operator changes what it counts as demand, the forecast is wrong until the last 28
   days reflect it. A region whose recent readings are largely missing or rejected gets no forecast.
 

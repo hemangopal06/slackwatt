@@ -22,7 +22,8 @@ Two terms bind it:
   $\operatorname{mean}(\mathbb 1[x_t > \max(S_t, 0)]) \le v$.
 
 Headroom is the largest $L$ that meets both. Each left-hand side can only rise with $L$, so bisection
-finds it ([`headroom.py`](../src/slackwatt/headroom.py)); the tests check that property on random inputs. The
+finds it ([`headroom.py`](../src/slackwatt/headroom.py)); the tests check that property on random inputs. Each region and year is
+solved by itself. Published totals add the loads over the 22 regions and average them over the years. The
 defaults are $\rho = 0.5\%$ and $v = 0.1\%$, about 9 hours a year. With hindsight, $m_t = S_t$ and the
 second term is met automatically.
 
@@ -103,11 +104,13 @@ the correction is too small to be a guarantee. The breach rate that followed is 
   2023 to 2026 were then scored. The cleaning rules are an exception: they were written while looking for reporting
   errors in the whole record, test years included, though never at a forecast's score.
 - **Two measures of headroom.** *Headroom* is the largest load that would have met the terms in the test year, with
-  $\lambda$ already fixed. *Commitment* also fixes the load beforehand, then counts how often the limit was broken. The second
-  is what a real contract would feel like.
+  $\lambda$ already fixed. *Commitment* also fixes the load beforehand, then reports how often the limit was broken and how
+  much energy was given up. The second is what a real contract would feel like. For each test year, both $\lambda$ and the committed
+  load come from all earlier years. The live forecast uses every year so far, so its terms differ from any row in the results.
 - **Uncertainty.** The gain over operators is resampled by whole weeks, the same weeks in every region, because
-  weather is shared. Forecast errors are compared region by region with a Diebold-Mariano test on daily means and
-  Newey-West variance over seven lags.
+  weather is shared. Forecast errors are compared region by region with a Diebold-Mariano test on daily mean absolute errors
+  in MW, with Newey-West variance over seven lags. "Better" and "worse" counts are regions where that test exceeds 1.96. With
+  squared errors, which weigh the largest misses more, the count against the published forecasts is 11 to 7 instead of 11 to 4.
 - **Fair comparison.** Every arm is scored on the same hours. Hours where the operator's forecast is missing or a
   placeholder (outside 0.3 to 3 times recent demand) are dropped for all arms.
 
@@ -115,7 +118,8 @@ the correction is too small to be a guarantee. The breach rate that followed is 
 
 - Peak demand is one constraint. Local lines and substations, spare generation, reserves, ramps and market rules also
   decide what can connect. None are modeled.
-- Loads are hypothetical and added to one region at a time.
+- Loads are hypothetical and added to one region at a time. A total in GW adds up 22 separate answers. It is not a load that
+  could be connected everywhere at once.
 - The historical demand has been revised since it was first published. The live forecast sees the first version.
 - The operator forecasts are those filed with EIA. Operators may hold better ones. Theirs are issued at times we do
   not know, so they may have seen later information than ours.

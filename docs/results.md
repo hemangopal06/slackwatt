@@ -8,20 +8,22 @@ our forecast and the operator's forecast all exist. How the numbers are made: [m
 ## Headroom by arm
 
 Terms: at most 0.5% of the load's energy curtailed, and the limit exceeded in at most
-0.1% of hours. `gw` is the largest load that would have met the terms, averaged over years.
-`share` is the percentage of the hindsight figure. `commit gw` is the load chosen beforehand from
-earlier years only, and `commit hours over` is how many region-hours it then broke the limit, per
-region and year. The terms allow 8.8.
+0.1% of hours. `gw` is the largest load that would have met them, and `share` its percentage of the hindsight
+figure. `commit gw` is the load chosen beforehand from earlier years only. It then broke the limit in `commit hours
+over` hours a year and gave up `commit energy` percent of its energy, in the average region. The terms allow 8.8 and 0.5.
 
-| arm | gw | share | commit gw | commit hours over |
-| --- | ---: | ---: | ---: | ---: |
-| Perfect hindsight | 98.9 | 100.0 | 123.9 | 0.0 |
-| Operator forecast, as is | 46.1 | 46.7 | 63.7 | 32.7 |
-| Operator forecast, with a tuned margin | 49.2 | 49.8 | 85.7 | 28.0 |
-| Slackwatt median, as is | 44.7 | 45.2 | 58.9 | 32.2 |
-| Slackwatt median, with the same tuned margin | 49.7 | 50.3 | 81.0 | 19.3 |
-| Slackwatt, with its own hourly margin | 51.4 | 51.9 | 82.0 | 19.2 |
-| Operator and Slackwatt averaged, with a tuned margin | 50.7 | 51.3 | 84.8 | 21.9 |
+Every region and year is solved by itself. Loads are added up over the 22 regions, then averaged over the years. So a
+total is 22 separate answers, not one load connected everywhere at once. 2026 ends on 2026-12-20.
+
+| arm | gw | share | commit gw | commit hours over | commit energy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Perfect hindsight | 98.9 | 100.0 | 123.9 | 0.0 | 1.18 |
+| Operator forecast, as is | 46.1 | 46.7 | 63.7 | 32.7 | 0.32 |
+| Operator forecast, with a tuned margin | 49.2 | 49.8 | 85.7 | 28.0 | 1.34 |
+| Slackwatt median, as is | 44.7 | 45.2 | 58.9 | 32.2 | 0.16 |
+| Slackwatt median, with the same tuned margin | 49.7 | 50.3 | 81.0 | 19.3 | 1.21 |
+| Slackwatt, with its own hourly margin | 51.4 | 51.9 | 82.0 | 19.2 | 1.21 |
+| Operator and Slackwatt averaged, with a tuned margin | 50.7 | 51.3 | 84.8 | 21.9 | 1.28 |
 
 Rows with a margin get the same calibration and the same margin search, so they can be read in pairs:
 
@@ -33,8 +35,9 @@ Rows with a margin get the same calibration and the same margin search, so they 
 Slackwatt with its own hourly margin, minus the operator forecast with a tuned margin: 2.1 GW (95% interval -1.7 to
 4.6, week-block bootstrap, 1000 draws, margins held fixed).
 
-The load that Slackwatt sized beforehand went over the promised rate in 67% of region-years. Hindsight itself allowed
-131, 110, 89, 65 GW in 2023 to 2026, so terms that fit earlier years can be too loose for the next.
+The load that Slackwatt sized beforehand broke the limit too often in 67% of region-years and gave up too much energy in
+74%. Hindsight itself allowed 131, 110, 89, 65 GW in 2023 to 2026, so a load that fits earlier years can be
+too large for the next.
 
 ### Share of hindsight headroom kept, by year (%)
 
@@ -48,10 +51,12 @@ The load that Slackwatt sized beforehand went over the promised rate in 67% of r
 | Slackwatt, with its own hourly margin | 62.1 | 57.9 | 50.1 | 23.8 |
 | Operator and Slackwatt averaged, with a tuned margin | 64.6 | 58.9 | 47.0 | 17.1 |
 
-The limit is a record. Of the 44 records (two seasons in each region), 27 were set in 2026, so that year's tightest
-hours sit at the limit itself.
+The limit is the record of the whole period, which nobody knew at the time. Of the 44 records (two seasons in each
+region), 27 were set in 2026, so that year's tightest hours sit at the limit itself, and part of its low share is built in.
 
 ### Under other terms (% of hindsight kept)
+
+"Record so far" judges each year against the record as it stood that January.
 
 | terms | Operator forecast, as is | Operator forecast, with a tuned margin | Slackwatt median, as is | Slackwatt median, with the same tuned margin | Slackwatt, with its own hourly margin | Operator and Slackwatt averaged, with a tuned margin |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -90,8 +95,8 @@ some of these years; that would favor it.
 
 ## Slackwatt against each operator's own day-ahead forecast
 
-A negative Diebold-Mariano statistic favors Slackwatt; beyond 1.96 in size, the difference is
-larger than chance at the 5% level. By that test Slackwatt is better in 11 regions and worse in
+The Diebold-Mariano statistic compares daily mean absolute errors in MW. Negative favors Slackwatt; beyond 1.96 in size,
+the difference is larger than chance at the 5% level. By that test Slackwatt is better in 11 regions and worse in
 4. Here operators are scored on what they published, steady bias included. The next section removes it.
 
 | ba | hours | mape | operator mape | dm t | pinball pct | cover90 | above99 |
@@ -171,7 +176,27 @@ favors hours that beat their forecast; hours picked by forecast have no such exc
 | 2025 | top 1% by outcome | 91.2 | 8.2 | 1.9 |
 | 2026 | top 1% by outcome | 87.7 | 11.7 | 4.4 |
 
+## Its worst days
+
+The ten days since 2021 with the largest error on the median grid. `far low` counts the grids where some hour was
+forecast more than 10% too low. The days are picked by Slackwatt's own error, which flatters the operators here.
+
+| day | mape | operator mape | far low | operator far low | regions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mon 2021-07-05 | 6.57 | 3.99 | 2 | 4 | 22 |
+| Mon 2022-12-26 | 6.09 | 4.42 | 2 | 3 | 22 |
+| Sat 2022-12-24 | 5.40 | 4.49 | 11 | 7 | 22 |
+| Fri 2022-12-23 | 4.64 | 4.19 | 12 | 5 | 22 |
+| Mon 2021-06-07 | 4.51 | 2.91 | 11 | 3 | 22 |
+| Sat 2021-12-25 | 4.45 | 3.37 | 2 | 2 | 22 |
+| Tue 2022-07-05 | 4.42 | 3.32 | 9 | 3 | 21 |
+| Mon 2023-01-02 | 4.35 | 3.36 | 0 | 4 | 22 |
+| Sat 2021-02-13 | 4.32 | 3.85 | 6 | 5 | 22 |
+| Sun 2024-01-14 | 4.27 | 3.33 | 4 | 3 | 22 |
+
 ## Headroom by region (MW, mean over years)
+
+`margin` is the multiple chosen before 2023. Later years choose again from all the years before them.
 
 | ba | hindsight | operator point | operator margin | model point | model flat | model margin | combined margin | margin |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

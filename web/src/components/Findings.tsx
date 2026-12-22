@@ -12,6 +12,7 @@ function Claims({ study }: { study: Study }) {
   const { arms, gain, accuracy, combination, records } = study;
   const kept = study.years.filter((y) => y.arm === "model_margin");
   const [first, last] = [kept[0], kept[kept.length - 1]];
+  const plain = study.years.find((y) => y.arm === "model_point" && y.year === last.year);
   const all = Object.values(records).reduce((a, b) => a + b, 0);
   const signed = (x: number) => num(x, 1).replace("-", "−");
   return (
@@ -24,28 +25,31 @@ function Claims({ study }: { study: Study }) {
         </p>
       </div>
       <div>
-        <h3>It is getting harder</h3>
+        <h3>The share fell every year</h3>
         <p>
-          The share kept fell from {pct(first.share)} in {first.year} to {pct(last.share)} in {last.year}.
-          That year set {records[last.year] ?? 0} of the {all} seasonal records, so its tightest hours sit
-          right at the limit.
+          It was {pct(first.share)} in {first.year} and {pct(last.share)} in {last.year}. That year set{" "}
+          {records[last.year] ?? 0} of the {all} seasonal records, so its tightest hours sit right at the
+          limit. The safety margin, tuned on earlier years, backfired: without it, the forecast kept{" "}
+          {pct(plain?.share ?? 0)}.
         </p>
       </div>
       <div>
         <h3>Better forecasts bought little room</h3>
         <p>
-          Slackwatt's error is lower than what operators publish on {accuracy.better} grids and higher on{" "}
-          {accuracy.worse}. Correct the operators' steady bias and the score is {combination.model_better} to{" "}
-          {combination.model_worse}. The extra load it gained, {signed(gain.gw)} GW, could be chance: the 95%
-          interval runs from {signed(gain.lo)} to {signed(gain.hi)}.
+          Slackwatt's error is lower than what operators publish by more than chance on {accuracy.better}{" "}
+          grids, and higher on {accuracy.worse}. Correct the operators' steady bias and the score is{" "}
+          {combination.model_better} to {combination.model_worse}. The extra load it gained, {signed(gain.gw)}{" "}
+          GW, could be chance: the 95% interval runs from {signed(gain.lo)} to {signed(gain.hi)}.
         </p>
       </div>
       <div>
         <h3>Past years flatter the next one</h3>
         <p>
-          A load sized on earlier years broke the record in {num(arms.model_margin.commit_hours_over)} hours a
-          year. The terms allowed {num(study.v * HOURS_A_YEAR)}. The loads on the board above are sized the
-          same way.
+          On the average grid, a load sized on earlier years broke the record in{" "}
+          {num(arms.model_margin.commit_hours_over)} hours a year and gave up{" "}
+          {pct(arms.model_margin.commit_curtailed, 1)} of its energy. The terms allow{" "}
+          {num(study.v * HOURS_A_YEAR)} hours and {pct(study.rho, 1)}. The loads on the board above are sized
+          the same way.
         </p>
       </div>
     </div>

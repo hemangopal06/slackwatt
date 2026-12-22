@@ -25,7 +25,7 @@ export interface Issue {
   hash: string;
   regions: Record<string, Call>;
   /** Grids with no forecast that day, and why. */
-  left_out: Record<string, "late" | "faulty">;
+  left_out: Record<string, "late" | "faulty" | "uncalibrated">;
 }
 
 export interface DayScore {
@@ -50,6 +50,7 @@ export interface ArmTotal {
   share: number;
   commit_gw: number;
   commit_hours_over: number;
+  commit_curtailed: number;
 }
 
 export interface RegionResult {

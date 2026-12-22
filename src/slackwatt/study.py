@@ -208,6 +208,7 @@ def totals(rows: pl.DataFrame) -> dict[str, dict[str, float]]:
         pl.col("load").sum() / 1e3,
         pl.col("commit_load").sum() / 1e3,
         (pl.col("commit_exceeded") * pl.col("hours")).mean().alias("commit_hours_over"),
+        pl.col("commit_curtailed").mean(),
     )
     m = {r["arm"]: r for r in t.group_by("arm").mean().iter_rows(named=True)}
     base = m["hindsight"]["load"]
@@ -217,6 +218,7 @@ def totals(rows: pl.DataFrame) -> dict[str, dict[str, float]]:
             "share": m[a]["load"] / base,
             "commit_gw": m[a]["commit_load"],
             "commit_hours_over": m[a]["commit_hours_over"],
+            "commit_curtailed": m[a]["commit_curtailed"],
         }
         for a in ARMS
     }

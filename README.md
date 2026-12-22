@@ -12,6 +12,8 @@ the open once the day is over.
 
 ![The live board: one row per grid, one cell per hour, colored where a flexible load would have to cut back](docs/img/board.png)
 
+![A tour of the site: opening a tight grid, sizing a data center until it breaks the record, switching to hindsight, checking the public record](docs/img/tour.gif)
+
 ## The problem
 
 Data centers wait years for a grid connection, because planners must be able to serve them in the single tightest
@@ -25,29 +27,35 @@ built only from public data does better than the forecasts grid operators alread
 ## What I found
 
 <!-- results:start -->
-| The load steps aside based on | Largest load, GW | Of hindsight | Load set in advance, GW | Hours over the limit a year |
-| --- | ---: | ---: | ---: | ---: |
-| Perfect hindsight | 98.9 | 100% | 123.9 | 0.0 |
-| Operator forecast, as is | 46.1 | 47% | 63.7 | 32.7 |
-| Operator forecast, with a tuned margin | 49.2 | 50% | 85.7 | 28.0 |
-| Slackwatt median, as is | 44.7 | 45% | 58.9 | 32.2 |
-| Slackwatt median, with the same tuned margin | 49.7 | 50% | 81.0 | 19.3 |
-| Slackwatt, with its own hourly margin | 51.4 | 52% | 82.0 | 19.2 |
-| Operator and Slackwatt averaged, with a tuned margin | 50.7 | 51% | 84.8 | 21.9 |
+| The load steps aside based on | Largest load, GW | Of hindsight | Load set in advance, GW | Hours over the limit a year | Energy given up |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Perfect hindsight | 98.9 | 100% | 123.9 | 0.0 | 1.2% |
+| Operator forecast, as is | 46.1 | 47% | 63.7 | 32.7 | 0.3% |
+| Operator forecast, with a tuned margin | 49.2 | 50% | 85.7 | 28.0 | 1.3% |
+| Slackwatt median, as is | 44.7 | 45% | 58.9 | 32.2 | 0.2% |
+| Slackwatt median, with the same tuned margin | 49.7 | 50% | 81.0 | 19.3 | 1.2% |
+| Slackwatt, with its own hourly margin | 51.4 | 52% | 82.0 | 19.2 | 1.2% |
+| Operator and Slackwatt averaged, with a tuned margin | 50.7 | 51% | 84.8 | 21.9 | 1.3% |
 <!-- results:end -->
 
+The first two columns give the largest load that would have met the terms. The last three fix the load in advance, from earlier
+years only. The terms allow 8.8 hours over the limit a year and 0.5% of the energy given up.
+
 - **About half survives.** Perfect hindsight allows 99 GW of flexible load on average. Acting on a day-ahead forecast leaves 51.
-- **It is getting harder.** The share kept fell from 62% in 2023 to 24% in 2026. That year set 27 of the 44 seasonal records
-  (two per grid), so its tightest hours sit right at the limit.
-- **A more accurate forecast bought little extra room.** Slackwatt's error is lower than the operators' published forecasts on
-  11 grids and higher on 4. Correct the operators' steady bias, which they could do themselves, and it is lower on 8 and higher
-  on 6. The 2.1 GW it gained could be chance (95% interval -1.7 to 4.6).
-- **The two forecasts are better together.** After removing steady bias from both, their average beats the operator's own on 18
-  of 22 grids. It is worse on 3.
+  Judged against the record as it stood each January, instead of the record of the whole period, 42% survives.
+- **The share fell every year,** from 62% in 2023 to 24% in 2026. Part of that is built in: 2026 set 27 of the 44 seasonal
+  records (two per grid), so its tightest hours sit right at the limit. Margins tuned on earlier years then cost more than they
+  saved: the plain median forecast kept 41%. Four years are too few to call it a trend.
+- **A more accurate forecast bought little extra room.** Slackwatt's error is lower than the operators' published forecasts by
+  more than chance on 11 grids, and higher on 4. Correct the operators' steady bias, which they could do themselves, and it is 8
+  and 6. The 2.1 GW it gained could be chance (95% interval -1.7 to 4.6). Allow only one hour a year over the limit, and the
+  operators' forecasts keep more: 32% against 28%.
+- **The two forecasts are better together.** After removing steady bias from both, their average has lower error than the
+  operator's own by more than chance on 18 of 22 grids, and higher on 3.
 - **Fitting a model still pays.** [Chronos-2](https://huggingface.co/amazon/chronos-2), a general pretrained model given the same
   history and weather, had 3.8% average error. Slackwatt had 3.0% on the same days.
-- **Past years flatter the next one.** A load sized on earlier years broke the record in 19 hours a year. The terms allowed 9. The
-  live loads are sized the same way, so expect the same of them.
+- **Past years flatter the next one.** On the average grid, a load sized on earlier years went over the limit in 19 hours a year
+  and gave up 1.2% of its energy. That is over twice what the terms allow. The live loads are sized the same way.
 
 [results.md](docs/results.md) has every year, grid and variation, including the ones where operators do better.
 
@@ -71,9 +79,9 @@ flowchart LR
    last 365 days.
 3. **A margin that is priced.** The load may use what is left under a cautious demand estimate. How cautious is chosen
    on past years, to allow the most load for the risk accepted.
-4. **A record nobody can quietly edit.** A scheduled job commits each forecast to the
+4. **A public record.** A scheduled job commits each forecast to the
    [`record`](https://github.com/hemangopal06/slackwatt/tree/record) branch before the day begins. Each entry holds the hash of the one before, and the
-   site re-checks the chain in your browser.
+   site re-checks that chain in your browser. The branch refuses force pushes.
 
 The website has no server. The solver runs in the browser, on a TypeScript port that is tested against the Python
 original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt/#record) over the whole backtest.
@@ -83,7 +91,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 84 tests, no downloads needed
+uv run pytest -n auto                 # 95 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -104,8 +112,10 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
 - **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests cover desktop, phone, accessibility
   and a tampered ledger.
-- **By breaking it.** A script plants 27 plausible bugs, one at a time. Each one makes a test fail.
+- **By breaking it.** A script plants 36 plausible bugs, one at a time. Each one makes a test fail.
 - **For honest numbers.** A test fails if a figure in this README is not the one the study produced.
+- **From outside.** [`recheck.py`](scripts/recheck.py) recomputes the headline numbers from the published data without using any
+  of the project's code.
 
 [testing.md](docs/testing.md) has the commands, benchmarks and security checks.
 
@@ -123,8 +133,8 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 ## Limits
 
 Peak demand is one constraint of many. Local lines, spare generation, reserves and market rules also decide what can
-connect, and none are modeled here. The loads are hypothetical. No grid operator is involved, and nothing here
-is operational advice. [methods.md](docs/methods.md#limits) lists the rest.
+connect, and none are modeled here. The loads are hypothetical, and a total adds up 22 separate answers, not one load
+connected everywhere at once. No grid operator is involved, and nothing here is operational advice. [methods.md](docs/methods.md#limits) lists the rest.
 
 ## Layout
 
@@ -140,7 +150,7 @@ is operational advice. [methods.md](docs/methods.md#limits) lists the rest.
 
 I built this with [Claude Code](https://claude.com/claude-code), Anthropic's coding agent (Claude Opus 5.6). It wrote most of the
 code and text and ran the experiments under rules fixed before the results were known. Separate Claude sessions
-reviewed the statistics and the deployment. No outside expert has reviewed it.
+reviewed it and [recomputed the results](docs/testing.md#does-someone-else-get-the-same-numbers). No outside expert has.
 
 Demand data: US Energy Information Administration. Weather forecasts: National Weather Service, archived by the
 [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/). Code: [MIT](LICENSE).

@@ -100,6 +100,20 @@ def test_files_the_site_and_the_docs_need(site: Path) -> None:
     )
 
 
+def test_worst_days_ignore_one_faulty_region() -> None:
+    days = pl.date_range(datetime(2023, 1, 1), datetime(2023, 1, 5), eager=True)
+    grids = pl.DataFrame({"ba": ["A", *list(REGIONS)[:14]]})
+    df = grids.join(pl.DataFrame({"day": days}), how="cross").with_columns(
+        demand=pl.lit(100.0), level=pl.lit(100.0), operator_forecast=pl.lit(101.0)
+    )
+    storm, meter = pl.col("day") == days[3], (pl.col("ba") == "A") & (pl.col("day") == days[1])
+    miss = pl.when(meter).then(200.0).when(storm).then(85.0).otherwise(98.0)
+    t = report.worst_days(df.with_columns(miss.alias("q50")), 2)
+    assert t["day"][0] == "Wed 2023-01-04"
+    assert t.row(0)[1:] == pytest.approx((15.0, 1.0, 15, 0, 15))
+    assert t["mape"][1] == pytest.approx(2.0)
+
+
 def test_the_known_limit_comes_from_earlier_years(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[datetime] = []
 
