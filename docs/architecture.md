@@ -38,12 +38,14 @@ sequenceDiagram
   Note over G: 17:20 UTC, again at 18:50 if needed
   G->>R: download the bundle, check every hash
   G->>S: demand since last year, 12Z weather run
-  alt inputs are stale
-    G-->>G: stop and open an issue
+  alt 17:20 and a region's inputs are late
+    G-->>G: stop and leave it to the 18:50 run
   else
+    G->>G: leave out late and faulty regions
     G->>G: features, forecast, calibrate, instruct
     G->>L: append one JSON file, linked to the last by hash
   end
+  Note over G: any failure opens an issue
   G->>S: demand published since
   G->>P: score past days, rebuild and deploy the site
 ```

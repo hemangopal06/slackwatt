@@ -21,7 +21,7 @@ curl -X POST localhost:8000/v1/simulate -H 'content-type: application/json' \
 
 | Status | When |
 | --- | --- |
-| 404 | Unknown region, or a region left out because its data was late or faulty |
+| 404 | Unknown region, or a region left out of the latest forecast. The message says why |
 | 422 | A size that is negative, zero, or larger than the pool |
 | 503 | No forecast has been issued yet, or the latest one is for a day that is over |
 
