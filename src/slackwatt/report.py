@@ -1,0 +1,374 @@
+"""Runs the study once and writes every published number from that one run.
+
+Nothing in the README, the website or docs/results.md is typed in by hand from a console:
+the site reads study.json, docs/results.md is generated here, and tests/test_docs.py compares
+the README's figures with study.json.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+import polars as pl
+
+from slackwatt import bundle, export
+from slackwatt import study as st
+from slackwatt.backtest import FIRST_FOLD, QCOLS, TEST_START, average
+from slackwatt.calibrate import calibrate, history_needed
+from slackwatt.config import lake_dir
+from slackwatt.evaluate import scores
+from slackwatt.headroom import headroom, seasonal_limit
+from slackwatt.live import Terms
+from slackwatt.models import Boosted, usable
+from slackwatt.neural import Neural
+from slackwatt.policy import RHO, Trigger, V, choose_margin
+from slackwatt.regions import REGIONS
+
+log = logging.getLogger(__name__)
+
+ENSEMBLE = ("boosted", "neural")
+# Norris, Profeta, Patino-Echeverri and Cowie-Haskell (2025), 22 regions, 2016-2024, in GW.
+PUBLISHED_GW = {0.0025: 76, 0.005: 98, 0.01: 126}
+NAMES = {
+    "vanilla": "Hong's vanilla regression",
+    "no_weather": "Boosted trees, weather removed",
+    "no_operator": "Boosted trees, operator history removed",
+    "boosted": "Boosted trees",
+    "neural": "Neural network",
+    "ensemble": "Trees and network averaged (deployed)",
+}
+
+
+def stored(model: str, first: int = FIRST_FOLD, last: int = 9999) -> pl.DataFrame:
+    """Raw out-of-sample forecasts of one model, or of the deployed average."""
+    if model == "ensemble":
+        return average([stored(m, first, last) for m in ENSEMBLE])
+    files = sorted((lake_dir() / "forecasts" / model).glob("*.parquet"))
+    keep = [f for f in files if first <= int(f.stem) <= last]
+    return pl.concat([pl.read_parquet(f) for f in keep]).sort("ba", "valid")
+
+
+def summary(df: pl.DataFrame) -> dict[str, float]:
+    """One row of a model table: the mean over regions, so small grids count as much as large."""
+    s = scores(df)
+    names = ("mape", "operator_mape", "pinball_pct", "cover90", "above95", "above99")
+    return {c: float(s[c].mean()) for c in names} | {  # type: ignore[arg-type]
+        "median_mape": float(s["mape"].median()),  # type: ignore[arg-type]
+        "median_operator_mape": float(s["operator_mape"].median()),  # type: ignore[arg-type]
+    }
+
+
+def design() -> pl.DataFrame:
+    """Compare candidate designs on 2021 and 2022 only. The choices made from it are in
+    docs/decisions.md; nothing from 2023 onwards is read here."""
+    demand = pl.read_parquet(lake_dir() / "demand.parquet")
+    lim = st.limits(demand.filter(pl.col("valid") < pl.datetime(2023, 1, 1)))
+    rows = []
+    for model in NAMES:
+        raw = stored(model, FIRST_FOLD, 2022)
+        for window in (182, 365, 730) if model == "ensemble" else (365,):
+            cal = calibrate(raw, window)
+            dev = cal.filter(pl.col("day").dt.year().is_in([2021, 2022]))
+            year = st.run(st.prepare(cal, lim), [2022])
+            arms = {a: v["share"] for a, v in st.totals(year).items()}
+            kept = {"point": arms["model_point"], "margin": arms["model_margin"]}
+            rows.append({"model": model, "window": window} | summary(dev) | kept)
+            log.info("%s", rows[-1])
+    return pl.DataFrame(rows)
+
+
+def replicate(demand: pl.DataFrame) -> list[dict[str, float]]:
+    """Total hindsight headroom under the published study's settings, next to its own figures."""
+    total = dict.fromkeys(PUBLISHED_GW, 0.0)
+    for code, r in REGIONS.items():
+        local = pl.col("valid").dt.replace_time_zone("UTC").dt.convert_time_zone(r.tz)
+        d = demand.filter(
+            pl.col("ba") == code,
+            pl.col("demand").is_not_null(),
+            local.dt.year().is_between(2016, 2024),
+        ).with_columns(local.dt.month().alias("m"))
+        y = d["demand"].to_numpy()
+        slack = seasonal_limit(y, d["m"].to_numpy()) - y
+        for rho in total:
+            total[rho] += headroom(slack, rho).load / 1e3
+    return [{"budget": k, "ours": total[k], "published": PUBLISHED_GW[k]} for k in total]
+
+
+def coverage(df: pl.DataFrame) -> pl.DataFrame:
+    """Calibration by year, over all hours and over each region's highest-demand 1% of hours.
+
+    The second set is picked by outcome, so a perfect forecaster would also score below nominal
+    there: conditioning on demand having been high selects hours that beat their forecast.
+    """
+    d = df.filter(pl.col("demand").is_not_null()).with_columns(
+        (pl.col("demand").rank("ordinal", descending=True) <= 0.01 * pl.len())
+        .over("ba", pl.col("day").dt.year())
+        .alias("tight"),
+        # Picked by forecast instead: hours the model itself expected to be the highest.
+        (pl.col("q50").rank("ordinal", descending=True) <= 0.01 * pl.len())
+        .over("ba", pl.col("day").dt.year())
+        .alias("expected"),
+        pl.col("day").dt.year().alias("year"),
+    )
+    parts = []
+    for name, mask in (
+        ("all hours", pl.lit(True)),
+        ("top 1% by forecast", pl.col("expected")),
+        ("top 1% by outcome", pl.col("tight")),
+    ):
+        parts.append(
+            d.filter(mask)
+            .group_by("year")
+            .agg(
+                pl.lit(name).alias("hours"),
+                (100 * pl.col("demand").is_between("q05", "q95").mean()).alias("inside_90"),
+                (100 * (pl.col("demand") > pl.col("q95")).mean()).alias("above_95"),
+                (100 * (pl.col("demand") > pl.col("q99")).mean()).alias("above_99"),
+            )
+            .sort("year")
+        )
+    return pl.concat(parts)
+
+
+def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs")) -> None:
+    """Score the held-out years and write the website data, the CSVs and docs/results.md."""
+    demand = pl.read_parquet(lake_dir() / "demand.parquet")
+    lim = st.limits(demand)
+    cal = calibrate(stored("ensemble"))
+    test = st.held_out(cal)
+    data = st.prepare(cal, lim)
+    years = sorted(test["day"].dt.year().unique().to_list())
+    rows = st.run(data, years)
+    arms = st.totals(rows)
+    by_year = pl.concat(
+        [
+            pl.DataFrame({"year": y, "arm": a, "gw": v["gw"], "share": v["share"]})
+            for y in years
+            for a, v in st.totals(rows.filter(pl.col("year") == y)).items()
+        ]
+    )
+    log.info("arms %s", arms)
+    interval = st.bootstrap_gain(data, rows, years)
+    region = st.against_operators(test)
+    models = pl.DataFrame(
+        [{"model": m} | summary(st.held_out(calibrate(stored(m)))) for m in NAMES]
+    )
+    sens = pl.DataFrame(
+        [
+            {"rho": rho, "v": v, "arm": a, "gw": t["gw"], "share": t["share"]}
+            for rho, v in ((0.0025, V), (RHO, 1e-4), (RHO, V), (RHO, 5e-3), (0.01, V))
+            for a, t in st.totals(st.run(data, years, rho, v)).items()
+        ]
+    )
+    cover = coverage(test)
+    terms = choose_terms(data, lim)
+    acc = summary(test)
+    flat = region["mape"] < region["operator_mape"]
+    sure = region["dm_t"].abs() > 1.96
+    mean = rows.group_by("ba", "arm").agg(pl.col("load").mean())
+    head: dict[str, dict[str, float]] = {}
+    for r in mean.iter_rows(named=True):
+        head.setdefault(r["ba"], {})[r["arm"]] = r["load"]
+    days = test["day"]
+    study: dict[str, Any] = {
+        "period": [str(days.min()), str(days.max())],
+        "rho": RHO,
+        "v": V,
+        "hours": int(sum((d.year >= TEST_START).sum() for d in data)),
+        "arms": arms,
+        "gain": {"gw": arms["model_margin"]["gw"] - arms["operator_margin"]["gw"], **interval},
+        "accuracy": {
+            "mape": acc["median_mape"],
+            "operator_mape": acc["median_operator_mape"],
+            "better": int((flat & sure).sum()),
+            "worse": int((~flat & sure).sum()),
+            "cover90": acc["cover90"],
+        },
+        "models": [
+            {"name": NAMES[r["model"]], "mape": r["mape"], "pinball": r["pinball_pct"]}
+            for r in models.iter_rows(named=True)
+        ],
+        "replication": replicate(demand),
+        "years": by_year.to_dicts(),
+        "regions": [
+            {k: r[k] for k in ("ba", "mape", "operator_mape", "dm_t", "cover90")}
+            | {"headroom": head[r["ba"]]}
+            | {"load": terms[r["ba"]].load, "margin": terms[r["ba"]].margin}
+            for r in region.iter_rows(named=True)
+        ],
+    }
+    export.static(out, test, lim, study)
+    tables = {
+        "arms": pl.DataFrame([{"arm": a} | v for a, v in arms.items()]),
+        "arms_by_year": by_year,
+        "region_arms": rows,
+        "regions": region,
+        "models": models,
+        "sensitivity": sens,
+        "coverage": cover,
+    }
+    results.mkdir(exist_ok=True)
+    for name, t in tables.items():
+        t.write_csv(results / f"{name}.csv", float_precision=6)
+    docs.mkdir(exist_ok=True)
+    (docs / "results.md").write_text(markdown(study, tables), encoding="utf-8", newline="\n")
+
+
+def choose_terms(
+    data: list[st.RegionData], lim: dict[str, tuple[float, float]]
+) -> dict[str, Terms]:
+    """Load and margin offered live, chosen on every scored year so far."""
+    out = {}
+    for d in data:
+        trigger = Trigger(d.model.centre, d.model.scale)
+        margin, best = choose_margin(trigger, d.limit, d.demand)
+        out[d.code] = Terms(best.load, margin, *lim[d.code])
+    return out
+
+
+def train_bundle(out: Path) -> str:
+    """Fit the deployed model on everything known and package it with its calibration history."""
+    data = pl.read_parquet(lake_dir() / "features.parquet")
+    train = usable(data)
+    model = bundle.Ensemble(Boosted(), Neural())
+    model.fit(train)
+    demand = pl.read_parquet(lake_dir() / "demand.parquet")
+    lim = st.limits(demand)
+    raw = stored("ensemble")
+    terms = choose_terms(st.prepare(calibrate(raw), lim), lim)
+    last: date = raw["day"].max()  # type: ignore[assignment]
+    recent = raw.filter(pl.col("day") > last - history_needed() - timedelta(days=10))
+    history = recent.select("ba", "day", "valid", *(pl.col(c).cast(pl.Float32) for c in QCOLS))
+    return bundle.save(out, model, terms, history, str(train["day"].max()))
+
+
+def _table(df: pl.DataFrame, formats: dict[str, str]) -> str:
+    """A Markdown table; columns absent from `formats` print as they are."""
+    head = "| " + " | ".join(c.replace("_", " ") for c in df.columns) + " |"
+    rule = "|" + "|".join(" ---: " if t.is_numeric() else " --- " for t in df.dtypes) + "|"
+    body = []
+    for r in df.iter_rows(named=True):
+        cells = []
+        for c, v in r.items():
+            cells.append("" if v is None else format(v, formats[c]) if c in formats else str(v))
+        body.append("| " + " | ".join(cells) + " |")
+    return "\n".join([head, rule, *body])
+
+
+ARM_NAMES = {
+    "hindsight": "Perfect hindsight",
+    "operator_point": "Operator forecast, as is",
+    "operator_margin": "Operator forecast, with a tuned margin",
+    "model_point": "Slackwatt median, as is",
+    "model_margin": "Slackwatt, with its own margin",
+}
+
+
+def markdown(s: dict[str, Any], t: dict[str, pl.DataFrame]) -> str:
+    arms = t["arms"].select(
+        pl.col("arm").replace_strict(ARM_NAMES),
+        "gw",
+        pl.col("share") * 100,
+        "commit_gw",
+        "commit_hours_over",
+    )
+    years = (
+        t["arms_by_year"]
+        .with_columns(pl.col("arm").replace_strict(ARM_NAMES), pl.col("share") * 100)
+        .pivot(on="year", index="arm", values="share")
+    )
+    sens = (
+        t["sensitivity"]
+        .filter(pl.col("arm") != "hindsight")
+        .with_columns(
+            pl.col("arm").replace_strict(ARM_NAMES),
+            pl.format("rho {}%, v {}", (pl.col("rho") * 100).round(2), "v").alias("terms"),
+            pl.col("share") * 100,
+        )
+        .pivot(on="arm", index="terms", values="share")
+    )
+    models = t["models"].select(
+        pl.col("model").replace_strict(NAMES), "mape", "median_mape", "pinball_pct", "cover90"
+    )
+    region = t["regions"].select(
+        "ba", "hours", "mape", "operator_mape", "dm_t", "pinball_pct", "cover90", "above99"
+    )
+    head = pl.DataFrame(
+        [
+            {"ba": r["ba"]} | {a: r["headroom"][a] for a in ARM_NAMES} | {"margin": r["margin"]}
+            for r in s["regions"]
+        ]
+    ).sort("hindsight", descending=True)
+    two = dict.fromkeys(
+        ("mape", "operator_mape", "median_mape", "dm_t", "pinball_pct", "above99", "margin"), ".2f"
+    )
+    one = dict.fromkeys(
+        ("gw", "share", "commit_gw", "commit_hours_over", "cover90", *ARM_NAMES.values()), ".1f"
+    )
+    f = two | one | {"hours": ",", **{str(y): ".1f" for y in range(2020, 2040)}}
+    f |= dict.fromkeys(ARM_NAMES, ",.0f")
+    cov = dict.fromkeys(("inside_90", "above_95", "above_99"), ".1f")
+    g = s["gain"]
+    return f"""<!-- Generated by `slackwatt study`. Do not edit: change the code and run it again. -->
+
+# Results
+
+Held-out period {s["period"][0]} to {s["period"][1]}, {s["hours"]:,} region-hours where the demand,
+our forecast and the operator's forecast all exist. How the numbers are made: [methods.md](methods.md).
+
+## Headroom by arm
+
+Terms: at most {s["rho"]:.1%} of the load's energy curtailed, and the limit exceeded in at most
+{s["v"]:.1%} of hours. `gw` is the largest load that would have met the terms, averaged over years.
+`share` is the percentage of the hindsight figure. `commit gw` is the load chosen beforehand from
+earlier years only, and `commit hours over` is how many region-hours it then broke the limit, per
+region and year. The terms allow {s["v"] * 8766:.1f}.
+
+{_table(arms, f)}
+
+Slackwatt minus the operator forecast with a tuned margin: {g["gw"]:.1f} GW (95% interval {g["lo"]:.1f} to
+{g["hi"]:.1f}, week-block bootstrap, {g["reps"]} draws, margins held fixed).
+
+### Share of hindsight headroom kept, by year (%)
+
+{_table(years, f)}
+
+### Under other terms (% of hindsight kept)
+
+{_table(sens, f)}
+
+## Forecast accuracy by model
+
+Mean over the 22 regions. Error columns are percentages; `median mape` is the median region.
+
+{_table(models, f)}
+
+## Slackwatt against each operator's own day-ahead forecast
+
+A negative Diebold-Mariano statistic favours Slackwatt; beyond 1.96 in size, the difference is
+larger than chance at the 5% level. By that test Slackwatt is better in {s["accuracy"]["better"]} regions and worse in
+{s["accuracy"]["worse"]}.
+
+{_table(region, f)}
+
+## Calibration
+
+Percentage of outcomes inside the 5-95% range (target 90), above the 95th percentile (target 5) and
+above the 99th (target 1). Hours picked by outcome are expected to miss high, because the picking
+favours hours that beat their forecast; hours picked by forecast have no such excuse.
+
+{_table(t["coverage"], cov)}
+
+## Headroom by region (MW, mean over years)
+
+{_table(head, f)}
+
+## Check against the published study
+
+Hindsight headroom for 2016-2024 with this project's cleaning, next to Norris et al. (2025).
+
+{_table(pl.DataFrame(s["replication"]).with_columns(pl.col("budget") * 100), {"budget": ".2f", "ours": ".1f"})}
+"""

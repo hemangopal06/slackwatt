@@ -52,8 +52,12 @@ def static(
         .sort("ba", "valid")
     )
     df.write_parquet(out / "backtest.parquet", compression="zstd", compression_level=15)
-    (out / "hours").mkdir(exist_ok=True)
-    both = df.filter("compared")
+
+
+def hours(out: Path) -> None:
+    """Per-region binary columns for the in-browser simulator, derived from backtest.parquet."""
+    (out / "hours").mkdir(parents=True, exist_ok=True)
+    both = pl.read_parquet(out / "backtest.parquet").filter("compared")
     for code in REGIONS:
         g = both.filter(pl.col("ba") == code)
         cols = [(g["valid"].dt.epoch("s") // 3600).to_numpy()]

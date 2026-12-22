@@ -34,6 +34,11 @@ FEATURES: tuple[str, ...] = (
     "y_day_min", "op_24", "op_err_48",
 )  # fmt: skip
 
+NO_WEATHER = tuple(
+    f for f in FEATURES if f not in WEATHER and not f.startswith(("tmp", "cdh", "hdh"))
+)
+NO_OPERATOR = tuple(f for f in FEATURES if not f.startswith("op_"))
+
 
 def region_hours(start: date, end: date) -> pl.DataFrame:
     """Every hour of every local target day in [start, end], with its information cutoff."""

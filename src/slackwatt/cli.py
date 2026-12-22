@@ -52,11 +52,13 @@ def features(through: Annotated[datetime, typer.Option(formats=["%Y-%m-%d"])]) -
 
 @app.command()
 def backtest(model: str, years: str, threads: int = 8) -> None:
-    """Forecast whole years with models trained only on earlier ones. MODEL: boosted|neural|vanilla.
+    """Forecast whole years with models trained only on earlier ones.
 
+    MODEL is boosted, neural, vanilla, or an ablation: no_weather, no_operator.
     YEARS is comma-separated; run several processes to use more cores.
     """
     from slackwatt.backtest import run_fold
+    from slackwatt.features import NO_OPERATOR, NO_WEATHER
     from slackwatt.models import Boosted, Forecaster, Vanilla
 
     data = pl.read_parquet(lake_dir() / "features.parquet")
@@ -64,6 +66,10 @@ def backtest(model: str, years: str, threads: int = 8) -> None:
         m: Forecaster
         if model == "boosted":
             m = Boosted(threads=threads)
+        elif model == "no_weather":
+            m = Boosted(threads=threads, features=NO_WEATHER)
+        elif model == "no_operator":
+            m = Boosted(threads=threads, features=NO_OPERATOR)
         elif model == "vanilla":
             m = Vanilla()
         elif model == "neural":
@@ -76,6 +82,15 @@ def backtest(model: str, years: str, threads: int = 8) -> None:
         else:
             raise typer.BadParameter(f"unknown model {model!r}")
         run_fold(data, int(y), m, lake_dir() / "forecasts" / model)
+
+
+@app.command()
+def design(out: Path = Path("results/design.csv")) -> None:
+    """Compare candidate designs on 2021-2022, before the held-out years are looked at."""
+    from slackwatt.report import design as compare
+
+    out.parent.mkdir(exist_ok=True)
+    compare().write_csv(out, float_precision=4)
 
 
 @app.command()
@@ -119,12 +134,22 @@ def issue(bundle: Path = BUNDLE, record: Path = RECORD, dry_run: bool = False) -
 
 
 @app.command()
-def export(out: Path = SITE, record: Path = RECORD) -> None:
-    """Score past forecasts and write the website's live data."""
+def export(out: Path = SITE, record: Path = RECORD, outcomes: bool = True) -> None:
+    """Score past forecasts and write the website's live data.
+
+    --no-outcomes skips the download and the scoring, for building the site offline.
+    """
     from slackwatt import export as site
     from slackwatt import live
 
-    site.live(out, record, live.fetch_demand(raw_dir() / "eia930", datetime.now(UTC).date()))
+    if outcomes:
+        demand = live.fetch_demand(raw_dir() / "eia930", datetime.now(UTC).date())
+    else:
+        schema = {"ba": pl.String(), "valid": pl.Datetime("us")}
+        schema |= {"demand": pl.Float64(), "operator_forecast": pl.Float64()}
+        demand = pl.DataFrame(schema=schema)
+    site.hours(out)
+    site.live(out, record, demand)
 
 
 @app.command()

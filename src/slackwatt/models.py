@@ -54,17 +54,23 @@ class Boosted:
         "seed": 7,
     }
 
-    def __init__(self, rounds: int = 500, threads: int | None = None) -> None:
+    def __init__(
+        self,
+        rounds: int = 500,
+        threads: int | None = None,
+        features: tuple[str, ...] = FEATURES,
+    ) -> None:
         self.rounds = rounds
+        self.features = features
         self.threads = threads or os.cpu_count() or 1
         self.boosters: list[lgb.Booster] = []
 
     def fit(self, train: pl.DataFrame) -> None:
-        x = train.select(FEATURES).to_numpy().astype(np.float32)
+        x = train.select(self.features).to_numpy().astype(np.float32)
         data = lgb.Dataset(
             x,
             target(train),
-            feature_name=list(FEATURES),
+            feature_name=list(self.features),
             categorical_feature=list(CATEGORICAL),
             free_raw_data=False,
             params={"max_bin": self.PARAMS["max_bin"], "verbosity": -1},
@@ -75,7 +81,7 @@ class Boosted:
         ]
 
     def predict(self, x: pl.DataFrame) -> F32:
-        m = x.select(FEATURES).to_numpy().astype(np.float32)
+        m = x.select(self.features).to_numpy().astype(np.float32)
         out = np.column_stack([b.predict(m, num_threads=self.threads) for b in self.boosters])
         return np.sort(out, axis=1).astype(np.float32)  # quantiles may not cross
 

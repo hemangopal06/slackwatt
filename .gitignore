@@ -10,3 +10,9 @@ node_modules/
 dist/
 web/test-results/
 web/playwright-report/
+record/
+bundle/
+bundle.tar.gz
+web/public/data/hours/
+web/public/data/ledger/
+web/public/data/live.json

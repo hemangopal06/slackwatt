@@ -1,0 +1,148 @@
+"""The whole live path on a synthetic grid: train, package, forecast, record, score, export."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+
+from slackwatt import bundle, export, ledger, live
+from slackwatt.backtest import QCOLS, to_frame
+from slackwatt.calibrate import MIN_DAYS
+from slackwatt.features import build, weather_paths
+from slackwatt.models import Boosted, Vanilla, usable
+from slackwatt.neural import Neural
+from slackwatt.regions import REGIONS
+from tests.conftest import make_demand, make_mos
+
+DAY = date(2024, 11, 10)
+TERMS = {c: live.Terms(200.0, 1.0, 1e5, 9e4) for c in REGIONS}
+
+
+@pytest.fixture(scope="module")
+def packed(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
+    demand = make_demand(datetime(2024, 7, 1), datetime(2024, 11, 12))
+    paths = weather_paths(make_mos(datetime(2024, 7, 20), datetime(2024, 11, 12)))
+    x = build(demand, paths, date(2024, 8, 20), DAY - timedelta(2))
+    model = bundle.Ensemble(Boosted(rounds=8, threads=2), Neural(epochs=2))
+    model.fit(usable(x))
+    history = to_frame(x, model.predict(x)).select("ba", "day", "valid", *QCOLS)
+    assert history["day"].n_unique() > MIN_DAYS
+    out = tmp_path_factory.mktemp("bundle")
+    return out, bundle.save(out, model, TERMS, history, "2024-11-08")
+
+
+def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
+    folder, ident = packed
+    model, terms, history, loaded = bundle.load(folder)
+    assert loaded == ident
+    demand = make_demand(datetime(2024, 7, 1), datetime(2024, 11, 12))
+    known = demand.filter(pl.col("valid") < datetime(2024, 11, 9, 5))
+    weather = make_mos(datetime(2024, 11, 1), datetime(2024, 11, 10))
+    fc = live.forecast(model, known, weather, history, DAY)
+    assert fc.height == 24 * len(REGIONS)
+    assert fc["calibrated"].all()
+    q = fc.select(QCOLS).to_numpy()
+    assert (np.diff(q, axis=1) >= 0).all()
+
+    body = live.entry(fc, terms, DAY, datetime(2024, 11, 9, 17, 20, tzinfo=UTC), ident)
+    record = tmp_path / "record"
+    ledger.append(record, body)
+    assert ledger.verify(record) == 1
+    book = list(ledger.entries(record))
+
+    # What calibration needs tomorrow survives the trip through the ledger, to the megawatt.
+    raw = live.raw_from_ledger(book).join(fc, on=["ba", "valid"])
+    gap = (raw["q50"] - raw["raw_q50"]).abs().max()
+    assert isinstance(gap, float)
+    assert gap <= 0.51
+
+    s = live.score(book, demand)
+    assert s.height == 24 * len(REGIONS)
+    out = tmp_path / "site"
+    export.live(out, record, demand)
+    page = json.loads((out / "live.json").read_text())
+    assert page["scores"][0]["regions"] == len(REGIONS)
+    assert page["scores"][0]["operator_mape"] == pytest.approx(1.0, abs=0.01)
+    assert len(page["issues"][0]["regions"]["PJM"]["demand"]) == 24
+    assert (out / "ledger/2024/2024-11-10.json").read_bytes() == ledger.files(record)[
+        0
+    ].read_bytes()
+
+    # Before anything has happened there is nothing to score, and the page must still build.
+    export.live(out, record, known)
+    page = json.loads((out / "live.json").read_text())
+    assert page["scores"] == []
+    assert "demand" not in page["issues"][0]["regions"]["PJM"]
+
+
+def test_a_changed_bundle_is_refused(packed: tuple[Path, str], tmp_path: Path) -> None:
+    folder, _ = packed
+    for f in folder.rglob("*"):
+        if f.is_file():
+            to = tmp_path / f.relative_to(folder)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            to.write_bytes(f.read_bytes())
+    terms = tmp_path / "terms.json"
+    terms.write_text(terms.read_text().replace("200.0", "900.0"))
+    with pytest.raises(ValueError, match=r"terms\.json does not match"):
+        bundle.load(tmp_path)
+
+
+def test_draw_respects_limit_and_load() -> None:
+    hours = pl.datetime_range(
+        datetime(2024, 11, 10, 5), datetime(2024, 11, 10, 7), "1h", eager=True
+    )
+    fc = pl.DataFrame({"ba": ["PJM"] * 3, "valid": hours}).with_columns(
+        *(pl.lit(100.0).alias(c) for c in QCOLS), *(pl.lit(1.0).alias(f"raw_{c}") for c in QCOLS)
+    )
+    fc = fc.with_columns(
+        pl.Series("q50", [100.0, 100.0, 100.0]), pl.Series("q95", [110.0, 150.0, 400.0])
+    )
+    terms = {"PJM": live.Terms(load=60, margin=2.0, warm_limit=999, cold_limit=250.4)}
+    body = live.entry(fc, terms, DAY, datetime(2024, 11, 9, 17, tzinfo=UTC), "m")
+    r = body["regions"]["PJM"]
+    assert r["limit"] == 250
+    assert r["draw"] == [60, 50, 0]  # room for all of it, for part of it, for none
+
+
+@pytest.fixture
+def inputs() -> tuple[pl.DataFrame, pl.DataFrame]:
+    demand = make_demand(datetime(2024, 11, 1), datetime(2024, 11, 9, 5))
+    return demand, make_mos(datetime(2024, 11, 5), datetime(2024, 11, 10))
+
+
+def test_fresh_inputs_pass(inputs: tuple[pl.DataFrame, pl.DataFrame]) -> None:
+    assert live.check_inputs(*inputs, date(2024, 11, 9)) == list(REGIONS)
+
+
+def test_one_late_region_is_left_out(inputs: tuple[pl.DataFrame, pl.DataFrame]) -> None:
+    demand, weather = inputs
+    late = (pl.col("ba") == "TVA") & (pl.col("valid") > datetime(2024, 11, 8))
+    fresh = live.check_inputs(demand.filter(~late), weather, date(2024, 11, 9))
+    assert set(REGIONS) - set(fresh) == {"TVA"}
+
+
+def test_stale_inputs_stop_the_run(inputs: tuple[pl.DataFrame, pl.DataFrame]) -> None:
+    demand, weather = inputs
+    with pytest.raises(live.StaleInputsError, match="weather"):
+        live.check_inputs(demand, weather, date(2024, 11, 10))
+    old = demand.filter(pl.col("valid") < datetime(2024, 11, 8))
+    with pytest.raises(live.StaleInputsError, match="demand"):
+        live.check_inputs(old, weather, date(2024, 11, 9))
+
+
+def test_vanilla_learns_temperature() -> None:
+    demand = make_demand(datetime(2024, 7, 1), datetime(2024, 11, 12))
+    paths = weather_paths(make_mos(datetime(2024, 7, 20), datetime(2024, 11, 12)))
+    x = build(demand, paths, date(2024, 8, 20), DAY)
+    x = x.with_columns((pl.col("level") * (1 + (pl.col("tmp") - 60) / 200)).alias("demand"))
+    m = Vanilla()
+    m.fit(usable(x))
+    p = m.predict(x)[:, 0]
+    truth = (x["demand"] / x["level"]).to_numpy()
+    assert float(np.mean(np.abs(p - truth))) < 0.01
