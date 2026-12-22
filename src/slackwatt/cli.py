@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -59,6 +60,9 @@ def backtest(model: str, years: str, threads: int = 8) -> None:
     MODEL is boosted, neural, vanilla, or an ablation: no_weather, no_operator.
     YEARS is comma-separated; run several processes to use more cores.
     """
+    # Numpy reads this once, when it loads. The reference regression solves small systems, and
+    # a thread per core made it the slowest model.
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
     from slackwatt.backtest import run_fold
     from slackwatt.features import NO_OPERATOR, NO_WEATHER
     from slackwatt.models import Boosted, Forecaster, Vanilla
