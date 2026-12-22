@@ -71,6 +71,7 @@ export interface Study {
   accuracy: { mape: number; operator_mape: number; better: number; worse: number; cover90: number };
   models: { name: string; mape: number; pinball: number }[];
   replication: { budget: number; ours: number; published: number }[];
+  years: { year: number; arm: string; gw: number; share: number }[];
   regions: RegionResult[];
 }
 

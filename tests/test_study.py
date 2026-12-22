@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -32,6 +33,7 @@ def region(error: float, years: tuple[int, ...] = (2021, 2022, 2023)) -> study.R
     year = np.repeat(np.array(years, dtype=np.int64), n)
     return study.RegionData(
         code="MISO",
+        day=np.arange(len(demand)) // 24 + 366 * (year - year[0]),
         year=year,
         warm=np.ones(len(demand), dtype=bool),
         week=np.tile(hour // 168, len(years)).astype(np.int64),
@@ -40,6 +42,7 @@ def region(error: float, years: tuple[int, ...] = (2021, 2022, 2023)) -> study.R
         operator_raw=demand * (1 + 1.5 * error * noise),
         operator=Trigger(demand * (1 + 1.5 * error * noise), np.full(len(demand), 30.0)),
         flat=Trigger(forecast, np.full(len(demand), 1.645 * error * 1000)),
+        combined=Trigger(demand * (1 + 1.25 * error * noise), np.full(len(demand), 30.0)),
         model=Trigger(forecast, np.full(len(demand), 1.645 * error * 1000)),
     )
 
@@ -50,6 +53,21 @@ def test_arms_rank_as_they_must() -> None:
     assert load["hindsight"] > load["model_margin"] > load["operator_margin"] > 0
     # A margin is only worth having if it beats trusting the forecast blindly.
     assert load["model_margin"] > load["model_point"]
+
+
+def test_averaging_two_forecasts_helps_when_their_errors_differ() -> None:
+    d = region(0.02)
+    miss = np.random.default_rng(3).normal(0, 0.03, len(d.demand))  # unrelated to the model's
+    operator = Trigger(d.demand * (1 + miss), d.operator.scale)
+    both = Trigger((operator.center + d.flat.center) / 2, d.operator.scale)
+    row = study.combination([replace(d, operator=operator, combined=both)], [2023]).row(
+        0, named=True
+    )
+    assert row["combined_mape"] < min(row["operator_mape"], row["model_mape"])
+    assert row["dm_t"] < -1.96
+    # Averaging a forecast with itself changes nothing, and must not look like a gain.
+    same = study.combination([replace(d, operator=operator, combined=operator)], [2023])
+    assert same["dm_t"][0] == 0
 
 
 def test_a_perfect_forecast_recovers_hindsight() -> None:

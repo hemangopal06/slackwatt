@@ -7,7 +7,7 @@ slack in hour $t$ is $S_t = C_t - D_t$. If the load can step aside, how large ca
 
 [Norris et al. (2025)](https://nicholasinstitute.duke.edu/publications/rethinking-load-growth) answered
 this for 22 US balancing authorities with hindsight: the load knows $S_t$ exactly. In life it must decide the
-day before. [Zhang (2026)](https://zenodo.org/records/24801946) formalised the version without hindsight, studied
+day before. [Zhang (2026)](https://zenodo.org/records/24801946) formalized the version without hindsight, studied
 it on Australian data, and ran a short US check on 14 regions using the forecasts that grid operators
 publish. This project asks the next question for the US: **how much of the hindsight figure can a
 forecaster built only from public data recover, and does it beat the forecasts operators already publish?**
@@ -62,7 +62,7 @@ times apart in size. Each predicts nine quantiles from 1% to 99%.
 - **Reference**: Tao Hong's "vanilla" regression from the load-forecasting competitions, a cubic in temperature
   that varies by hour and month.
 
-Both main models minimise the pinball loss, $\max(q\,e, (q-1)\,e)$ with $e = y - \hat y_q$, whose minimiser is the
+Both main models minimize the pinball loss, $\max(q\,e, (q-1)\,e)$ with $e = y - \hat y_q$, whose minimizer is the
 $q$-th quantile.
 
 ## Calibration
@@ -85,8 +85,10 @@ one thing at a time:
 | `operator_margin` | The operator's | Its error record over the past year |
 | `model_flat` | Slackwatt's median | Its error record over the past year |
 | `model_margin` | Slackwatt's median | How unsure the model is about that hour |
+| `combined_margin` | The average of the two | Its error record over the past year |
 
-The first two show what a better forecast is worth. The last two show what an hourly uncertainty estimate is worth.
+The first two show what a better forecast is worth. The second and third show what an hourly uncertainty estimate is worth.
+The first and last show what an operator would gain by adding this forecast to its own.
 
 $\lambda$ is chosen on earlier years as the value that gives the most headroom while meeting both terms, with the
 finite-sample correction from conformal risk control, $(n R + 1)/(n+1) \le v$

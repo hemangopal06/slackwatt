@@ -67,6 +67,23 @@ def summary(df: pl.DataFrame) -> dict[str, float]:
     }
 
 
+def zero_shot() -> pl.DataFrame:
+    """All models on the days that scripts/zero_shot.py sampled, each as it came, uncalibrated.
+
+    Empty when that script has not been run: it needs a large download the rest does not.
+    """
+    files = sorted((lake_dir() / "zero_shot").glob("*.parquet"))
+    if not files:
+        return pl.DataFrame()
+    z = pl.concat([pl.read_parquet(f) for f in files])
+    rows = [{"model": "Chronos-2, pretrained, never fitted here"} | summary(z)]
+    for m in (*ENSEMBLE, "ensemble"):
+        same = stored(m, TEST_START).join(z.select("ba", "valid"), on=["ba", "valid"], how="semi")
+        rows.append({"model": NAMES[m]} | summary(same))
+    days = z.select("ba", "day").unique().height
+    return pl.DataFrame(rows).with_columns(region_days=pl.lit(days))
+
+
 def design() -> pl.DataFrame:
     """Compare candidate designs on 2021 and 2022 only. The choices made from it are in
     docs/decisions.md; nothing from 2023 onwards is read here."""
@@ -81,7 +98,7 @@ def design() -> pl.DataFrame:
             year = st.run(st.prepare(cal, lim), [2022])
             arms = {a: v["share"] for a, v in st.totals(year).items()}
             kept = {k: arms[f"model_{k}"] for k in ("point", "flat", "margin")}
-            kept["operator_margin"] = arms["operator_margin"]
+            kept |= {k: arms[k] for k in ("operator_margin", "combined_margin")}
             rows.append({"model": model, "window": window} | summary(dev) | kept)
             log.info("%s", rows[-1])
     return pl.DataFrame(rows)
@@ -161,6 +178,7 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     log.info("arms %s", arms)
     interval = st.bootstrap_gain(data, rows, years)
     region = st.against_operators(test)
+    both = st.combination(data, years)
     models = pl.DataFrame(
         [{"model": m} | summary(st.held_out(calibrate(stored(m)))) for m in NAMES if tested(m)]
     )
@@ -176,6 +194,7 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     )
     sens = pl.concat([sens, known_limit(demand, data, years)])
     cover = coverage(test)
+    pretrained = zero_shot()
     terms = choose_terms(data, lim)
     acc = summary(test)
     flat = region["mape"] < region["operator_mape"]
@@ -205,6 +224,18 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
             {"name": NAMES[r["model"]], "mape": r["mape"], "pinball": r["pinball_pct"]}
             for r in models.iter_rows(named=True)
         ],
+        "combination": {
+            c: float(both[c].mean())  # type: ignore[arg-type]
+            for c in ("operator_mape", "model_mape", "combined_mape")
+        }
+        | {
+            "better": int((both["dm_t"] < -1.96).sum()),
+            "worse": int((both["dm_t"] > 1.96).sum()),
+        },
+        "zero_shot": [
+            {"name": r["model"], "mape": r["mape"], "pinball": r["pinball_pct"]}
+            for r in pretrained.iter_rows(named=True)
+        ],
         "replication": replicate(demand),
         "years": by_year.to_dicts(),
         "regions": [
@@ -224,7 +255,10 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         "models": models,
         "sensitivity": sens,
         "coverage": cover,
+        "combination": both,
     }
+    if pretrained.height:
+        tables["zero_shot"] = pretrained
     results.mkdir(exist_ok=True)
     for name, t in tables.items():
         t.write_csv(results / f"{name}.csv", float_precision=6)
@@ -303,6 +337,7 @@ ARM_NAMES = {
     "model_point": "Slackwatt median, as is",
     "model_flat": "Slackwatt median, with the same tuned margin",
     "model_margin": "Slackwatt, with its own hourly margin",
+    "combined_margin": "Operator and Slackwatt averaged, with a tuned margin",
 }
 
 
@@ -373,7 +408,18 @@ def markdown(s: dict[str, Any], t: dict[str, pl.DataFrame]) -> str:
         ]
     ).sort("hindsight", descending=True)
     two = dict.fromkeys(
-        ("mape", "operator_mape", "median_mape", "dm_t", "pinball_pct", "above99", "margin"), ".2f"
+        [
+            "mape",
+            "operator_mape",
+            "model_mape",
+            "combined_mape",
+            "median_mape",
+            "dm_t",
+            "pinball_pct",
+            "above99",
+            "margin",
+        ],
+        ".2f",
     )
     one = dict.fromkeys(
         ("gw", "share", "commit_gw", "commit_hours_over", "cover90", *ARM_NAMES.values()), ".1f"
@@ -381,6 +427,19 @@ def markdown(s: dict[str, Any], t: dict[str, pl.DataFrame]) -> str:
     f = two | one | {"hours": ",", **{str(y): ".1f" for y in range(2020, 2040)}}
     f |= dict.fromkeys(ARM_NAMES, ",.0f")
     cov = dict.fromkeys(("inside_90", "above_95", "above_99"), ".1f")
+    pretrained = ""
+    if "zero_shot" in t:
+        z = t["zero_shot"]
+        pretrained = f"""
+## Against a pretrained model
+
+[Chronos-2](https://huggingface.co/amazon/chronos-2) is a general time-series model that was never fitted to this problem. It got the same
+demand history and the same weather forecasts, for every fifth day of the test years ({z["region_days"][0]:,} region-days).
+All rows are scored on those days, before calibration. The model came out in October 2025, so its training data may include
+some of these years; that would favor it.
+
+{_table(z.select("model", "mape", "median_mape", "pinball_pct", "cover90"), f)}
+"""
     g = s["gain"]
     return f"""<!-- Generated by `slackwatt study`. Do not edit: change the code and run it again. -->
 
@@ -399,9 +458,12 @@ region and year. The terms allow {s["v"] * 8766:.1f}.
 
 {_table(arms, f)}
 
-The last three rows with a margin get the same calibration and the same margin search. The operator row and
-the "same tuned margin" row differ only in whose forecast goes in. The last two differ only in whether the
-margin knows how unsure the model is that hour.
+Rows with a margin get the same calibration and the same margin search, so they can be read in pairs:
+
+- Whose forecast is better? "{ARM_NAMES["operator_margin"]}" against "{ARM_NAMES["model_flat"]}".
+- Does an hourly uncertainty estimate help? "{ARM_NAMES["model_flat"]}" against "{ARM_NAMES["model_margin"]}".
+- What would an operator gain by adding this forecast to its own? "{ARM_NAMES["operator_margin"]}" against
+  "{ARM_NAMES["combined_margin"]}".
 
 Slackwatt with its own hourly margin, minus the operator forecast with a tuned margin: {g["gw"]:.1f} GW (95% interval {g["lo"]:.1f} to
 {g["hi"]:.1f}, week-block bootstrap, {g["reps"]} draws, margins held fixed).
@@ -419,7 +481,7 @@ Slackwatt with its own hourly margin, minus the operator forecast with a tuned m
 Mean over the 22 regions. Error columns are percentages; `median mape` is the median region.
 
 {_table(models, f)}
-
+{pretrained}
 ## Slackwatt against each operator's own day-ahead forecast
 
 A negative Diebold-Mariano statistic favors Slackwatt; beyond 1.96 in size, the difference is
@@ -427,6 +489,14 @@ larger than chance at the 5% level. By that test Slackwatt is better in {s["accu
 {s["accuracy"]["worse"]}.
 
 {_table(region, f)}
+
+## Do the two forecasts add to each other?
+
+The average of the operator's forecast and Slackwatt's, against the operator's alone. Any steady bias has been removed
+from all three first, so the gain is not just a correction the operator could have made by itself. By the same
+test the average is better than the operator alone in {s["combination"]["better"]} regions and worse in {s["combination"]["worse"]}.
+
+{_table(t["combination"], f)}
 
 ## Calibration
 

@@ -14,6 +14,7 @@ from slackwatt.backtest import KEYS, QCOLS
 from slackwatt.models import QUANTILES
 from slackwatt.regions import REGIONS
 from tests.conftest import make_demand
+from tests.test_study import region
 
 pytest.importorskip("torch")
 from slackwatt import report
@@ -93,6 +94,21 @@ def test_files_the_site_and_the_docs_need(site: Path) -> None:
     assert dict(arms.select("arm", "gw").iter_rows())["hindsight"] == pytest.approx(
         s["arms"]["hindsight"]["gw"], abs=1e-5
     )
+
+
+def test_the_known_limit_comes_from_earlier_years(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[datetime] = []
+
+    def limits(demand: pl.DataFrame) -> dict[str, tuple[float, float]]:
+        seen.append(demand["valid"].max())  # type: ignore[arg-type]
+        return {"MISO": (1500.0, 1500.0)}
+
+    monkeypatch.setattr(report.st, "limits", limits)
+    days = pl.datetime_range(datetime(2021, 1, 1), datetime(2024, 12, 31), "1d", eager=True)
+    data = [region(0.02, (2021, 2022, 2023, 2024))]
+    t = report.known_limit(pl.DataFrame({"valid": days}), data, [2023, 2024])
+    assert seen == [datetime(2022, 12, 31), datetime(2023, 12, 31)]
+    assert set(t["limit"]) == {"record so far"}
 
 
 def test_quantile_layout() -> None:

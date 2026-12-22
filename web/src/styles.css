@@ -558,6 +558,9 @@ section > header p {
 .bars .fill.ours {
   background: var(--teal);
 }
+.bars .fill.both {
+  background: linear-gradient(90deg, var(--teal) 50%, var(--copper) 50%);
+}
 .bars .fill.op {
   background: var(--copper);
 }

@@ -5,7 +5,7 @@ is out and EIA's morning file has been published. That file holds demand through
 local day T-2, and the operator's own forecast through T-1. So the model may use:
 
   * demand for hours before T-1 00:00 local time (the cutoff),
-  * weather runs initialised at or before T-1 12:00 UTC,
+  * weather runs initialized at or before T-1 12:00 UTC,
   * operator forecasts for hours before T 00:00 local time.
 
 Lags count local days, not hours. "Two days ago" is the same clock hour on T-2, all of which

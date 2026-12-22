@@ -8,10 +8,12 @@ Arms, all judged on the same hours and against the same limit:
   model_point      trust our median forecast as it stands
   model_flat       our median put through exactly the operator_margin treatment
   model_margin     our median plus a margin scaled by the model's own uncertainty that hour
+  combined_margin  the average of the operator's median and ours, treated like operator_margin
 
 operator_margin and model_flat differ only in whose forecast goes in, so their gap is the value of
 a better forecast. model_flat and model_margin differ only in whether the margin knows how unsure
 the model is that hour, so their gap is the value of an hourly uncertainty estimate.
+combined_margin asks what an operator would gain by adding our forecast to its own.
 
 Margins are always chosen on earlier years. Two questions are asked of each arm:
 
@@ -40,6 +42,7 @@ F64 = npt.NDArray[np.float64]
 HISTORY_START = 2021
 ARMS = (
     "hindsight", "operator_point", "operator_margin", "model_point", "model_flat", "model_margin",
+    "combined_margin",
 )  # fmt: skip
 
 
@@ -48,6 +51,7 @@ class RegionData:
     """One region's hours, with everything each arm may look at."""
 
     code: str
+    day: npt.NDArray[np.int64]
     year: npt.NDArray[np.int64]
     week: npt.NDArray[np.int64]
     warm: npt.NDArray[np.bool_]  # April to October, when the summer record applies
@@ -56,6 +60,7 @@ class RegionData:
     operator_raw: F64
     operator: Trigger
     flat: Trigger
+    combined: Trigger
     model: Trigger
 
     def under(self, lim: dict[str, tuple[float, float]]) -> RegionData:
@@ -92,7 +97,14 @@ def prepare(forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> lis
     so they neither count against an operator nor inflate its margin."""
     keys = ["ba", "valid"]
     base = forecasts.filter(valid_operator()).sort("ba", "valid")
-    for name, column in (("operator", "operator_forecast"), ("flat", "q50")):
+    for name, column in (
+        ("operator", "operator_forecast"),
+        ("flat", "q50"),
+        ("combined", "both"),  # last, because it averages the other two
+    ):
+        if column == "both":
+            both = pl.mean_horizontal("operator_mid", "flat_mid", ignore_nulls=False)
+            base = base.with_columns(both.alias(column))
         ranged = from_point(base, column).select(
             *keys,
             pl.col("q50").alias(f"{name}_mid"),
@@ -104,7 +116,7 @@ def prepare(forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> lis
     for (code,), g in base.sort("ba", "valid").group_by("ba", maintain_order=True):
         d = g.filter(
             pl.col("demand").is_not_null(),
-            pl.col("calibrated") & pl.col("operator_ok") & pl.col("flat_ok"),
+            pl.all_horizontal("calibrated", "operator_ok", "flat_ok", "combined_ok"),
             pl.col("day").dt.year() >= HISTORY_START,
         )
         warm = d["day"].dt.month().is_between(4, 10).to_numpy()
@@ -116,6 +128,7 @@ def prepare(forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> lis
         out.append(
             RegionData(
                 code=str(code),
+                day=d["day"].to_physical().to_numpy().astype(np.int64),
                 year=d["day"].dt.year().to_numpy().astype(np.int64),
                 week=d["day"].dt.ordinal_day().to_numpy().astype(np.int64) // 7,
                 demand=d["demand"].to_numpy().astype(np.float64),
@@ -124,6 +137,7 @@ def prepare(forecasts: pl.DataFrame, lim: dict[str, tuple[float, float]]) -> lis
                 operator_raw=d["operator_forecast"].to_numpy().astype(np.float64),
                 operator=trigger("operator_mid", "operator_high"),
                 flat=trigger("flat_mid", "flat_high"),
+                combined=trigger("combined_mid", "combined_high"),
                 model=trigger("q50", "q95"),
             )
         )
@@ -155,6 +169,7 @@ def judge(d: RegionData, year: int, rho: float = RHO, v: float = V) -> list[dict
         ("operator_margin", d.operator),
         ("model_flat", d.flat),
         ("model_margin", d.model),
+        ("combined_margin", d.combined),
     ):
         m, h = choose_margin(t.take(past), d.limit[past], d.demand[past], rho, v)
         add(arm, h.load, m, d.limit[now] - t.take(now).upper(m))
@@ -242,6 +257,27 @@ def against_operators(df: pl.DataFrame) -> pl.DataFrame:
         stats.append((code, diebold_mariano(daily["a"].to_numpy(), daily["b"].to_numpy())[1]))
     t = pl.DataFrame(stats, schema={"ba": pl.String, "dm_t": pl.Float64}, orient="row")
     return s.join(t, on="ba").sort("operator_mape", descending=True)
+
+
+def combination(data: list[RegionData], years: list[int]) -> pl.DataFrame:
+    """Does averaging our forecast with the operator's beat the operator's alone?
+
+    All three medians have had their steady bias removed by the same rolling calibration, so a
+    gain here is not just a correction the operator could have made by itself.
+    """
+    out = []
+    for d in data:
+        now = np.isin(d.year, years)
+        days, at = np.unique(d.day[now], return_inverse=True)
+        row: dict[str, Any] = {"ba": d.code}
+        daily = {}
+        for name, t in (("operator", d.operator), ("model", d.flat), ("combined", d.combined)):
+            miss = np.abs(t.center[now] - d.demand[now])
+            row[f"{name}_mape"] = float(100 * np.mean(miss / d.demand[now]))
+            daily[name] = np.bincount(at, miss) / np.bincount(at)
+        row["dm_t"] = diebold_mariano(daily["combined"], daily["operator"])[1]
+        out.append(row | {"days": len(days)})
+    return pl.DataFrame(out)
 
 
 def held_out(df: pl.DataFrame) -> pl.DataFrame:

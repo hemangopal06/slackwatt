@@ -1,0 +1,117 @@
+# Slackwatt
+
+**How much power could a flexible data center draw tomorrow without raising the grid's record peak?** Slackwatt
+answers that for 22 US grids, hour by hour. It publishes each forecast before the day starts and scores it in
+the open once the day is over.
+
+[![CI](https://github.com/hemangopal06/slackwatt/actions/workflows/ci.yml/badge.svg)](https://github.com/hemangopal06/slackwatt/actions/workflows/ci.yml)
+[![Daily forecast](https://github.com/hemangopal06/slackwatt/actions/workflows/daily.yml/badge.svg)](https://github.com/hemangopal06/slackwatt/actions/workflows/daily.yml)
+
+**[Open the live site](https://hemangopal06.github.io/slackwatt/)** · [Results](docs/results.md) ·
+[Methods](docs/methods.md) · [Decisions](docs/decisions.md) · [API](docs/api.md)
+
+![The live board: one row per grid, one cell per hour, colored where a flexible load would have to cut back](docs/img/board.png)
+
+## The problem
+
+Data centers wait years for a grid connection, because planners must be able to serve them in the single tightest
+hour. Most hours have room to spare. A [2025 Duke University study](https://nicholasinstitute.duke.edu/publications/rethinking-load-growth)
+estimated that 22 US grids could take 98 GW of new load if that load gave up 0.5% of its energy at the right moments.
+
+The study let the load know those moments in advance. In practice it must decide today how much to draw
+tomorrow, from a forecast that will be wrong. This project measures what the forecast costs, and whether a model
+built only from public data does better than the forecasts grid operators already publish.
+
+## What I found
+
+<!-- results:start -->
+<!-- results:end -->
+
+FINDINGS
+
+## How it works
+
+```mermaid
+flowchart LR
+  D[Hourly demand<br/>EIA Form 930] --> F[Features known<br/>at issue time]
+  W[Weather forecasts<br/>as issued] --> F
+  F --> M[Boosted trees +<br/>neural network]
+  M --> C[Conformal<br/>calibration]
+  C --> P[Safety margin]
+  P --> I[Hourly instruction]
+  I --> L[(Hash-chained<br/>public ledger)]
+  L --> S[Score against<br/>real demand]
+```
+
+1. **Only what was known.** The backtest uses weather forecasts as they were issued, not the weather that followed.
+   A [test](tests/test_leakage.py) corrupts everything after the cut-off and fails if any feature moves.
+2. **Ranges that are checked.** Each forecast is nine quantiles, corrected every day against the model's own
+   last 365 days.
+3. **A margin that is priced.** The load may use what is left under a cautious demand estimate. How cautious is chosen
+   on past years, to allow the most load for the risk accepted.
+4. **A record nobody can quietly edit.** A scheduled job commits each forecast to the
+   [`record`](https://github.com/hemangopal06/slackwatt/tree/record) branch before the day begins. Each entry holds the hash of the one before, and the
+   site re-checks the chain in your browser.
+
+The website has no server. The solver runs in the browser, on a TypeScript port that is tested against the Python
+original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt/#record) over the whole backtest.
+
+## Run it
+
+```sh
+git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
+uv sync --all-extras
+uv run pytest -n auto                 # TESTS tests, no downloads needed
+uv run slackwatt --help               # every stage, in order
+```
+
+The API and its documentation at `localhost:8000/docs`:
+
+```sh
+git worktree add record record && cp -r record web/public/data/ledger
+docker compose up --build
+curl 'localhost:8000/v1/outlook/MISO?site_mw=200'
+```
+
+Rebuilding the study from raw data takes about 45 minutes of polite downloading and an hour of
+training on a laptop. [operations.md](docs/operations.md) has the steps.
+
+## How it is tested
+
+TESTING
+
+## Earlier work
+
+- **Norris, Profeta, Patino-Echeverri and Cowie-Haskell (2025)**,
+  [Rethinking Load Growth](https://nicholasinstitute.duke.edu/publications/rethinking-load-growth), defined the headroom measure and the 22 regions used here. This
+  project's hindsight totals land within 2% of theirs.
+- **Zhang (2026)**, [Curtailment-enabled headroom without hindsight](https://zenodo.org/records/24801946), introduced
+  the version without hindsight for Australia and checked it on 14 US regions with operators' published forecasts. It found
+  that 33% to 41% of the hindsight figure survives.
+- Slackwatt adds a weather-driven forecaster, compares it with the operators' own forecasts on all 22 regions, and
+  runs live. I have not searched the literature exhaustively, so I make no claim to be first.
+
+## Limits
+
+Peak demand is one constraint of many. Local lines, spare generation, reserves and market rules also decide what can
+connect, and none are modeled here. The loads are hypothetical. No grid operator is involved, and nothing here
+is operational advice. [methods.md](docs/methods.md#limits) lists the rest.
+
+## Layout
+
+| Path | What is there |
+| --- | --- |
+| `src/slackwatt/` | Pipeline, models, study, API and command line |
+| `web/` | The website (React, TypeScript, DuckDB-WASM) |
+| `tests/`, `scripts/` | Tests, mutation check, benchmarks |
+| `docs/`, `results/` | Methods, decisions and every published number |
+| `.github/workflows/` | CI, the daily forecast, deployment |
+
+## How it was made
+
+I built this with [Claude Code](https://claude.com/claude-code), Anthropic's coding agent (Claude Opus 5.6). It wrote most of the
+code and text and ran the experiments under rules fixed before the results were known. Separate Claude sessions
+reviewed the statistics and the deployment. No outside expert has reviewed it.
+
+Demand data: US Energy Information Administration. Weather forecasts: National Weather Service, archived by the
+[Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/). Code: [MIT](LICENSE).

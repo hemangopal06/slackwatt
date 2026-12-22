@@ -9,6 +9,7 @@ const ARMS: { id: string; label: string; tone: string }[] = [
   { id: "hindsight", label: "Perfect hindsight, as most studies assume", tone: "" },
   { id: "model_margin", label: "Slackwatt's forecast, with a safety margin", tone: "ours" },
   { id: "operator_margin", label: "Grid operators' own forecasts, with a safety margin", tone: "op" },
+  { id: "combined_margin", label: "Both forecasts averaged, with a safety margin", tone: "both" },
   { id: "operator_point", label: "Grid operators' own forecasts, taken at face value", tone: "op" },
 ];
 
@@ -38,6 +39,81 @@ function Arms({ study }: { study: Study }) {
         load gives up at most {pct(study.rho, 1)} of its energy, and breaks the record in at most{" "}
         {pct(study.v, 1)} of hours.
       </p>
+      <h3 style={{ marginTop: "1.6rem" }}>Share of hindsight kept, by year</h3>
+      <Years years={study.years} />
+    </div>
+  );
+}
+
+const SERIES = [
+  { arm: "model_margin", name: "Slackwatt", color: "var(--teal)" },
+  { arm: "operator_margin", name: "Operators", color: "var(--copper)" },
+];
+
+/** The same comparison year by year, as a share of what perfect hindsight allows. */
+function Years({ years }: { years: Study["years"] }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const W = useWidth(frame, 520);
+  const H = 190;
+  const all = [...new Set(years.map((y) => y.year))];
+  const lines = SERIES.map((s) => ({ ...s, rows: years.filter((y) => y.arm === s.arm) }));
+  const top = Math.ceil(Math.max(...lines.flatMap((s) => s.rows.map((r) => r.share))) * 5) / 5;
+  const x = (year: number) => 44 + ((year - all[0]) / Math.max(all.length - 1, 1)) * (W - 44 - 90);
+  const y = (v: number) => H - 28 - (v / top) * (H - 44);
+  const marks = Array.from({ length: Math.round(top / 0.2) + 1 }, (_, i) => i * 0.2);
+  return (
+    <div className="chart" ref={frame}>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`Share of hindsight headroom kept. ${lines
+          .map((s) => `${s.name}: ${s.rows.map((r) => `${r.year} ${pct(r.share)}`).join(", ")}`)
+          .join(". ")}.`}
+      >
+        {marks.map((m) => (
+          <g key={m}>
+            <line x1={44} x2={W - 78} y1={y(m)} y2={y(m)} stroke="var(--line)" />
+            <text x={36} y={y(m) + 4} textAnchor="end">
+              {pct(m)}
+            </text>
+          </g>
+        ))}
+        {all.map((v) => (
+          <text key={v} x={x(v)} y={H - 8} textAnchor="middle">
+            {v}
+          </text>
+        ))}
+        {lines.map((s) => (
+          <g key={s.arm}>
+            <path
+              d={s.rows.map((r, i) => `${i ? "L" : "M"}${x(r.year)},${y(r.share)}`).join("")}
+              fill="none"
+              stroke={s.color}
+              strokeWidth="2"
+            />
+            {s.rows.map((r) => (
+              <circle
+                key={r.year}
+                cx={x(r.year)}
+                cy={y(r.share)}
+                r="5"
+                fill={s.color}
+                stroke="#fff"
+                strokeWidth="2"
+              >
+                <title>{`${s.name}, ${r.year}: ${pct(r.share)} of hindsight, ${num(r.gw, 1)} GW`}</title>
+              </circle>
+            ))}
+            <text
+              x={x(all[all.length - 1]) + 12}
+              y={y(s.rows[s.rows.length - 1].share) + 4}
+              className="strong"
+            >
+              {s.name}
+            </text>
+          </g>
+        ))}
+      </svg>
     </div>
   );
 }

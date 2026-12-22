@@ -1,0 +1,79 @@
+# Decisions
+
+What was chosen, what else was considered, and the evidence. Model choices were made on 2021 and 2022 only and written
+down before any forecast from 2023 onward was scored. The commit history shows the order.
+
+## Model choices, from the design years
+
+Errors are averaged over 22 regions for 2021 and 2022. The last three columns are the share of hindsight headroom kept in
+2022, for three ways of using the same forecast. [`design.csv`](../results/design.csv) has the rest.
+
+| Forecast | Calibration window, days | Mean error, % | Pinball loss, % | Inside 90% range, % | As it is, % | Flat margin, % | Hourly margin, % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hong's vanilla regression | 365 | 4.88 | 1.177 | 89.6 | 37 | 25 | 23 |
+| Boosted trees, weather removed | 365 | 4.92 | 1.206 | 90.6 | 32 | 23 | 23 |
+| Boosted trees, operator history removed | 365 | 3.29 | 0.804 | 90.8 | 35 | 36 | 36 |
+| Boosted trees | 365 | 3.07 | 0.749 | 90.9 | 38 | 40 | 37 |
+| Neural network | 365 | 3.08 | 0.742 | 90.0 | 38 | 44 | 42 |
+| Trees and network averaged (deployed) | 182 | 2.97 | 0.720 | 89.8 | 38 | 42 | 41 |
+| Trees and network averaged (deployed) | 365 | 2.97 | 0.718 | 90.4 | 38 | 42 | 39 |
+| Trees and network averaged (deployed) | 730 | 2.97 | 0.718 | 90.9 | 38 | 41 | 42 |
+
+For comparison, the operators' own forecasts had a mean error of 4.05% and kept 45% with a tuned margin. Their average with the
+deployed forecast kept 47%.
+
+**Average the trees and the network.** Together they have the lowest pinball loss. Neither wins everywhere, and equal weights
+leave nothing to tune.
+
+**Calibrate on the last 365 days.** Half a year and two years were no better. A full year always contains the season being
+forecast.
+
+**Keep the weather and the operator's track record as inputs.** Without weather, the mean error of the trees rises from 3.07% to
+4.92%. Without the operator's past forecasts and their errors, it rises to 3.29%.
+
+**Scale the margin by the model's hourly uncertainty.** The evidence is weak. A flat margin kept slightly more
+headroom in most rows. The gaps are small, and a single year is noisy: about 40% of its breaches fell in the five days of one
+storm (Elliott, 22 to 26 December 2022). The hourly margin was kept because it is the 95% line a user sees on the chart. The
+test years score both.
+
+**Add an arm that averages the operator's forecast with ours.** On 2022 the average had a lower error than the operator's
+forecast alone in 19 of 22 regions, 16 of them by more than chance. The arm was added before the test years were scored.
+
+**Look back by local days, not hours.** With fixed 24-hour steps, "a week ago" is off by an hour for a
+week after each clock change. Counting local days fixes that. It made no measurable difference to accuracy: the mean error of either
+model moved by about 0.01 points in either year. It stays because it is correct and removed a special case.
+
+**Hand-set hyper-parameters.** They follow common defaults and were not searched. There is probably some accuracy left there.
+
+**A pretrained model as a yardstick, not a member.** [Chronos-2](https://huggingface.co/amazon/chronos-2) with weather had 3.30% error on a
+seven-day sample of 2022, against 2.81% for our average. Averaging all three gave 2.67%. That is promising, but its training
+data may include the test years, which would spoil the held-out test, and it would add half a gigabyte to the daily job. It is
+the first thing to try next, judged on the live record.
+
+## The experiment
+
+**Weather as it was forecast.** Backtests often use weather observations, which assumes a perfect weather forecast. This one
+uses the archive of National Weather Service station forecasts as issued. It limits the choice to station forecasts,
+and 56 stations is few for regions as large as MISO.
+
+**The strongest fair version of the operator's forecast.** Its steady bias is removed and it gets its own tuned margin.
+Comparing a tuned model with a raw forecast would flatter the model. Placeholder values are dropped first, so they neither count
+against the operator nor inflate its margin.
+
+**The whole-period record as the limit.** This follows the published study, so the totals can be compared. Nobody knew that
+record at the time, so [results.md](results.md) repeats the experiment with the record as it stood each January.
+
+**Two ways to count headroom.** The largest load that would have met the terms is a generous measure, because it is picked
+after the fact. The second measure fixes the load on earlier years and counts what happened next.
+
+## The system
+
+| Decision | Why | Given up |
+| --- | --- | --- |
+| Polars and Parquet, no database server | 1.7 million rows fit in memory, and a rebuild takes seconds | Concurrent writes, which nothing here needs |
+| A git branch as the ledger | Public, free, timestamped by a third party, and anyone can clone it | An owner can still rewrite it. The hash chain makes that visible, not impossible |
+| Model bundle as a release asset, pinned by SHA-256 | Large binaries stay out of git, and a swapped file is refused | A manual step to release a new model |
+| Static site, solver in the browser | No server to run, secure or pay for, and the simulator answers instantly | The solver exists twice. Shared test cases keep the two equal |
+| GitHub Actions as the scheduler | No account or secret beyond the repository | Scheduled runs can start late, so there is a second run at 18:50 |
+| Stop when inputs are stale | A gap in the record is honest. A forecast from old data is not | Some days may be missing |
+| An API in a container as well | Other programs can ask for an instruction for their own size of load | It is not hosted. You run it |
