@@ -1028,6 +1028,13 @@ details > summary {
     top: max(1rem, 50vh - 16.5rem);
   }
 }
+/* Room to scroll from one step to the next, while the picture stays where it is. */
+@media screen and (min-width: 940px) and (min-height: 561px) {
+  .how .steps {
+    gap: 14vh;
+    padding-bottom: 14vh;
+  }
+}
 .claims {
   margin-bottom: 2.4rem;
 }

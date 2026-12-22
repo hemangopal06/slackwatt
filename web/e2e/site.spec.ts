@@ -16,7 +16,7 @@ const test = base.extend<{ crashes: string[] }>({
 test.beforeEach(async ({ page }) => {
   const problems: string[] = [];
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  await page.goto("/");
+  await page.goto("./");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/On \w+day/);
   expect(problems).toEqual([]);
 });
@@ -39,7 +39,7 @@ test("the board opens into hourly forecasts, and folds them away again", async (
 const whole = (n: number) => Math.round(n).toLocaleString("en-US");
 
 test("pointing at an hour explains it, and a tap opens the grid instead", async ({ page, hasTouch }) => {
-  const live = await (await page.request.get("/data/live.json")).json();
+  const live = await (await page.request.get("data/live.json")).json();
   const [code, call] = Object.entries<Record<string, number[]> & { load: number }>(live.issues[0].regions)[0];
   const row = page.locator(`button[data-code="${code}"]`);
   const hour = row.locator(".cells i").nth(9);
@@ -124,28 +124,33 @@ test("with reduced motion, or on paper, everything is in place and nothing moves
   expect(await inPlace(page)).not.toContain(false);
   await page.getByRole("button", { name: /PJM/ }).click();
   await page.locator(".board .cells i").nth(30).hover();
-  const steps = page.locator(".how li button");
-  await steps.nth(1).click();
-  await steps.nth(2).click();
+  const pick = (step: number) =>
+    page.evaluate((n) => document.querySelectorAll<HTMLElement>(".how li button")[n].click(), step);
+  await pick(1);
+  await pick(2);
   const range = page.locator(".picture .forecast path").first();
+  await page.waitForTimeout(100); // more than a frame, far less than the 900 ms it takes to glide
   const corrected = await range.getAttribute("d");
   await page.waitForTimeout(300);
   expect(await range.getAttribute("d")).toBe(corrected);
-  await steps.nth(3).click();
+  await pick(3);
   await expect(page.locator(".picture figcaption")).toContainText("It may");
   const moved = await page.evaluate(() => [...(window as unknown as { moved: Set<string> }).moved]);
   expect(moved).toContain("opacity"); // so the listener works
   expect(moved.filter((name) => !/opacity|color/.test(name))).toEqual([]);
 });
 
-test("the picture keeps up with the method as it is read", async ({ page }) => {
+test("the picture keeps up with the method as it is read", async ({ page, isMobile }) => {
   const picture = page.locator(".picture");
   const steps = page.locator(".how li");
   const read = (i: number) =>
-    steps.nth(i).evaluate((e) => {
-      const top = e.getBoundingClientRect().top + scrollY - innerHeight * 0.6;
-      scrollTo({ top, behavior: "instant" });
-    });
+    steps.nth(i).evaluate(
+      (e, height) => {
+        const top = e.getBoundingClientRect().top + scrollY - innerHeight * height;
+        scrollTo({ top, behavior: "instant" });
+      },
+      isMobile ? 0.6 : 0.35,
+    );
   for (const i of [0, 1, 3, 2]) {
     await read(i);
     await expect(picture).toHaveAttribute("data-step", String(i));
@@ -160,6 +165,13 @@ test("the picture keeps up with the method as it is read", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 390 });
   await read(3);
   await read(0);
+  await expect(picture).toHaveAttribute("data-step", "3");
+
+  // In a tall window the page ends before the last two steps get far.
+  await page.setViewportSize({ width: 1100, height: 3000 });
+  await read(0);
+  await expect(picture).toHaveAttribute("data-step", "0");
+  await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
   await expect(picture).toHaveAttribute("data-step", "3");
 });
 

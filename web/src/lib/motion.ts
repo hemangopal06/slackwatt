@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /** Everything above this height of the window counts as reached, also what a jump has skipped. */
 const reached = (height: number) => ({ rootMargin: `1000000px 0px -${100 * (1 - height)}% 0px` });
@@ -23,21 +23,42 @@ export function useEntrance(ref: RefObject<HTMLElement | null>, height = 0.85) {
   }, [ref, height]);
 }
 
-/** How many of an element's children have risen above `height` of the window. Calls back on change. */
+/**
+ * How many of an element's children have risen above `height` of the window. Calls back on change.
+ * It is all of them once the footer shows: in a tall window the last one may never rise that far.
+ */
 export function useReading(ref: RefObject<HTMLElement | null>, height: number, tell: (n: number) => void) {
   const latest = useRef(tell);
   latest.current = tell;
   useEffect(() => {
     const items = [...(ref.current?.children ?? [])];
-    const above = new Set<Element>();
-    const watch = new IntersectionObserver((seen) => {
-      for (const s of seen) above[s.isIntersecting ? "add" : "delete"](s.target);
-      latest.current(above.size);
-    }, reached(height));
-    for (const item of items) watch.observe(item);
-    return () => watch.disconnect();
+    const footer = document.querySelector("footer");
+    const passed = new Set<Element>();
+    const note = (seen: IntersectionObserverEntry[]) => {
+      for (const s of seen) passed[s.isIntersecting ? "add" : "delete"](s.target);
+      latest.current(footer && passed.has(footer) ? items.length : passed.size);
+    };
+    const line = new IntersectionObserver(note, reached(height));
+    const end = new IntersectionObserver(note, { threshold: 0.9 });
+    for (const item of items) line.observe(item);
+    if (footer) end.observe(footer);
+    return () => {
+      line.disconnect();
+      end.disconnect();
+    };
   }, [ref, height]);
 }
+
+/** Whether a media query holds, kept up to date. */
+export const useMedia = (query: string): boolean =>
+  useSyncExternalStore(
+    (changed) => {
+      const list = matchMedia(query);
+      list.addEventListener("change", changed);
+      return () => list.removeEventListener("change", changed);
+    },
+    () => matchMedia(query).matches,
+  );
 
 const easeInOut = (k: number) => (k < 0.5 ? 8 * k ** 4 : 1 - (2 - 2 * k) ** 4 / 2);
 

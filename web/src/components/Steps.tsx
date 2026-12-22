@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { RegionMeta } from "../lib/data";
 import { correction, type Explained, instruction } from "../lib/example";
 import { clock, cx, longDate, num, vars } from "../lib/format";
-import { useReading, useTween } from "../lib/motion";
+import { useMedia, useReading, useTween } from "../lib/motion";
 import { useWidth } from "../lib/useWidth";
 import { ticks } from "./DayChart";
 
@@ -111,13 +111,16 @@ function Picture(props: { call: Explained; meta: RegionMeta; day: string; step: 
 
 /** In a window this low the picture cannot stay next to the steps, so it shows the finished forecast. */
 const LOW = "(max-height: 560px)";
+/** From this width on the picture stands beside the steps. Below it, they pass under it. */
+const BESIDE = "(min-width: 940px)";
 
 /** The method step by step. The picture keeps up with the reader, and a step can also be picked. */
 export function Steps(props: { steps: Step[]; call: Explained; meta: RegionMeta; day: string }) {
   const [step, setStep] = useState(0);
   const list = useRef<HTMLOListElement>(null);
   const last = props.steps.length - 1;
-  useReading(list, 0.66, (n) => setStep(matchMedia(LOW).matches ? last : Math.max(0, n - 1)));
+  const [low, beside] = [useMedia(LOW), useMedia(BESIDE)];
+  useReading(list, beside ? 0.4 : 0.66, (n) => setStep(low ? last : Math.max(0, n - 1)));
   return (
     <div className="how">
       <Picture call={props.call} meta={props.meta} day={props.day} step={step} />
