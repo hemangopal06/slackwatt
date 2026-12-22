@@ -53,7 +53,7 @@ Everything runs on GitHub, with no servers and no secrets beyond the token Actio
 
 | Workflow | When | Does |
 | --- | --- | --- |
-| `ci.yml` | Every push and pull request | Lint, types, tests, website build, browser tests, container |
+| `ci.yml` | Every push and pull request | Lint, types, tests, website build, browser tests in three engines, container |
 | `daily.yml` | 17:20 UTC, with backup starts at 18:50, 21:20, 23:50 and 02:20 | Issues a forecast, scores past ones, deploys |
 | `site.yml` | Changes to `web/` or to how live days are scored, or by hand | Rebuilds and deploys the website |
 

@@ -91,6 +91,10 @@ gantt
 The solver exists twice, in Python and TypeScript, because the website simulates any load without a server.
 `tests/make_parity.py` writes cases from the Python version, and both test suites check them.
 
+The website's charts draw themselves once, when they scroll into view. A script (`web/src/lib/motion.ts`) only marks them as reached, and the
+stylesheet does the moving. A chart that is not marked shows its finished state. That is also what people who have asked for less motion see,
+and what is printed.
+
 ## Where things live
 
 | What | Where | Why |

@@ -63,7 +63,7 @@ years only. The terms allow 8.8 hours over the limit a year and 0.5% of the ener
 
 You can try it on the site: pick a grid, size a data center until it breaks the record, then switch to perfect hindsight.
 
-![A tour of the site: opening a tight grid, sizing a data center until it breaks the record, switching to hindsight, checking the public record](docs/img/tour.gif)
+![A tour of the site: the day sweeps over the board and lights up tight hours, one grid opens into its forecast, a data center grows until it breaks the record, and the method is drawn step by step](docs/img/tour.gif)
 
 ## How it works
 
@@ -97,7 +97,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 123 tests, no downloads needed
+uv run pytest -n auto                 # 124 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -116,9 +116,9 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 
 - **For leaks.** Every value after the information cut-off is corrupted, and no feature may change.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
-- **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests cover desktop, phone, accessibility,
-  a tampered ledger and missed days.
-- **By breaking it.** A script plants 66 plausible bugs, one at a time. Each one makes a test fail.
+- **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests run in the engines of Chrome, Firefox and
+  Safari. They cover phones, accessibility, reduced motion, a tampered ledger and missed days.
+- **By breaking it.** A script plants 68 plausible bugs, one at a time. Each one makes a test fail.
 - **For honest numbers.** A test fails if the findings above do not match the output of the study.
 - **From outside.** [`recheck.py`](scripts/recheck.py) recomputes 81 headline figures from the published data, without using any of the
   project's code.

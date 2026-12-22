@@ -1,15 +1,18 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 123 tests; no downloads needed
-cd web && npm test                             # 18 unit tests of the browser code
-npm run build && npm run e2e                   # 8 browser tests, each at desktop and phone size; needs `slackwatt export` first
+uv run pytest -n auto                          # 124 tests; no downloads needed
+cd web && npm test                             # 24 unit tests of the browser code
+npm run build && npm run e2e                   # 13 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
-uv run python scripts/mutate.py                # 66 deliberate bugs
+uv run python scripts/mutate.py                # 68 deliberate bugs
 uv run python scripts/benchmark.py             # needs the model bundle and the data
 ```
 
-The first three run on every push, along with type checks, linting and a build of the container.
+Set `SITE=https://hemangopal06.github.io/slackwatt/` to point the browser tests at the live site instead.
+
+The first three run on every push, along with type checks, linting and a build of the container. There the browser tests also run in the
+engine of Firefox, at desktop size, and in Safari's, as an iPhone.
 
 ## What each kind of test is for
 
@@ -26,7 +29,7 @@ The first three run on every push, along with type checks, linting and a build o
 | [Targets](../tests/test_trial.py) | A target changed after its results began to arrive, a late forecast that counts as on time, or a figure that differs from the one worked out by hand |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
 | [Documents](../tests/test_docs.py) | A finding in the README, the methods, the decisions or the model card that does not match the study, or a formula or chart that GitHub cannot draw |
-| [Browser](../web/e2e/site.spec.ts) | A page that does not work, an altered ledger that passes, a missed day that is not counted, accessibility faults (axe) or sideways scrolling |
+| [Browser](../web/e2e/site.spec.ts) | A page that does not work, an altered ledger that passes, a missed day that is not counted, accessibility faults (axe) or sideways scrolling. Also a chart that never appears, a readout that names the wrong hour or day, and movement shown to people who asked for less of it |
 
 ## Does someone else get the same numbers?
 
@@ -54,12 +57,17 @@ The sessions also questioned the wording of findings, and the README and the web
 ## Would the tests notice?
 
 `scripts/mutate.py` plants one plausible bug at a time in a copy of the code, such as a lag shortened by a day or a margin cut
-in half, and checks that the named tests fail. All 66 are caught. Three were not at first, and each showed which test was
+in half, and checks that the named tests fail. All 68 are caught. Three were not at first, and each showed which test was
 missing or too weak. For example, nothing checked that the average of the two forecasts used both of them.
 
 One browser test had the same weakness. It compared the width of the page with that of the window, to catch sideways scrolling. On a phone the
 window grows with the page, so the test could not fail there, and on narrow screens an opened table of hours did push the page wider. It showed
 when the fault was put back on purpose and the test still passed. It now compares with the width of the layout, at two phone sizes.
+
+The site got the same check when its charts began to move. Of 34 faults planted there, from a calendar that never appears to a readout one
+hour off, the tests first caught 32. They missed a finger sliding over the board being treated as a mouse, because the test only tapped. They
+also missed a drawing that stops one step short in a very tall window, because the test's window was too low to show it. Both tests now catch
+their fault.
 
 ## Does the alarm work?
 
