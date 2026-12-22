@@ -64,7 +64,7 @@ export function App() {
           <div className="wrap">
             <Simulator regions={data.regions} study={data.study} />
             <Findings study={data.study} regions={data.regions} />
-            <TrackRecord live={data.live} />
+            <TrackRecord live={data.live} winters={data.study.winters} />
             <Method study={data.study} />
           </div>
         )}

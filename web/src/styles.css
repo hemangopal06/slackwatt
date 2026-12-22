@@ -244,6 +244,7 @@ header.field {
 .board {
   display: grid;
   gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .row {
   display: grid;
@@ -642,7 +643,7 @@ svg text.strong {
 .data th,
 .data td {
   text-align: right;
-  padding: 0.45rem 0.8rem;
+  padding: 0.45rem 0.4rem;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
@@ -654,6 +655,31 @@ svg text.strong {
 .data th {
   font-weight: 600;
   color: var(--soft);
+  white-space: normal;
+  vertical-align: bottom;
+}
+.record {
+  align-items: start;
+}
+.stack {
+  display: grid;
+  gap: 1.4rem;
+}
+.stack > * {
+  min-width: 0;
+}
+.goals p {
+  margin-block: 0.4rem 0.8rem;
+}
+.goals td {
+  white-space: normal;
+}
+.goals td:first-child {
+  min-width: 6.4rem;
+}
+.goals td:nth-child(2),
+.goals td:nth-child(4) {
+  white-space: nowrap;
 }
 details > summary {
   cursor: pointer;

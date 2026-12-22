@@ -49,6 +49,25 @@ test("the ledger verifies, and a tampered one does not", async ({ page }) => {
   await expect(page.getByText(/does not match the record/)).toBeVisible();
 });
 
+test("targets show what is met, missed or not known yet", async ({ page }) => {
+  await page.route("**/data/live.json", async (route) => {
+    const live = await (await route.fetch()).json();
+    const { cover90, mape, over } = live.trial.targets;
+    Object.assign(live.trial, { due: 12, scored: 10 });
+    Object.assign(cover90, { now: 91.24, ok: true });
+    Object.assign(over, { now: 0.3, ok: false });
+    Object.assign(mape, { now: null, ok: null });
+    await route.fulfill({ json: live });
+  });
+  await page.reload();
+  const goals = page.getByRole("region", { name: "Targets for the first 100 days" });
+  const soFar = (name: RegExp) => goals.getByRole("row", { name }).getByRole("cell").nth(2);
+  await expect(soFar(/inside the 90% range/)).toHaveText("91.2%, on target");
+  await expect(soFar(/over the limit/)).toHaveText("0.30%, off target");
+  await expect(soFar(/median grid/)).toHaveText("–");
+  await expect(page.getByText(/12 of the 100 days have begun and 10 have been scored/)).toBeVisible();
+});
+
 test("SQL runs in the page and reports mistakes", async ({ page }) => {
   test.slow();
   await page.getByRole("button", { name: "Is the 90% range honest?" }).click();
@@ -59,12 +78,16 @@ test("SQL runs in the page and reports mistakes", async ({ page }) => {
 });
 
 test("no accessibility violations and no sideways scroll", async ({ page }) => {
-  await page.getByRole("button", { name: /ERCOT/ }).click();
+  await page.getByRole("button", { name: /PJM/ }).click(); // the largest numbers, so the widest table
+  for (const closed of await page.locator("summary").all()) await closed.click();
   await expect(page.locator("#try .verdict")).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes[0].target}`)).toEqual([]);
-  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(wide).toBeLessThanOrEqual(0);
+  // Not innerWidth: on a phone it grows with a page that is too wide, and hides the fault.
+  const extra = () => page.locator("html").evaluate((e) => e.scrollWidth - e.clientWidth);
+  await expect.poll(extra).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect.poll(extra).toBeLessThanOrEqual(0);
 });
 
 test("a missing forecast is explained", async ({ page }) => {

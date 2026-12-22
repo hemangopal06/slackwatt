@@ -15,6 +15,7 @@ ROOT = Path(__file__).parents[1]
 STUDY = ROOT / "web/public/data/study.json"
 
 pytest.importorskip("torch")  # report.py packages the model, so it needs the `model` extra
+from slackwatt import trial  # noqa: E402
 from slackwatt.report import END, START, fill, readme_block  # noqa: E402
 
 
@@ -160,6 +161,37 @@ def test_documents_quote_the_study() -> None:
 
 
 @pytest.mark.skipif(not STUDY.exists(), reason="the study has not been run")
+def test_targets_quote_past_winters() -> None:
+    winters = pl.read_csv(ROOT / "results/winters.csv")
+    before, live = (winters.filter(loads=x) for x in ("set before each year", "live"))
+    arms = pl.read_csv(ROOT / "results/region_arms.csv").filter(arm="model_margin")
+    past = arms.group_by("year").agg(pl.col("commit_load").sum() / 1e3)["commit_load"]
+    terms = json.loads((STUDY.parent / "terms.json").read_text(encoding="utf-8"))
+    goal = trial.TARGETS
+
+    def each(name: str, digits: int) -> str:
+        return ", ".join(f"{x:.{digits}f}" for x in before[name]) + "%"
+
+    text = " ".join((ROOT / "docs/decisions.md").read_text(encoding="utf-8").split())
+    for claim in (
+        f"| {goal['on_time'][0]:.0f} of 100 forecasts on record before their day begins |",
+        f"| {goal['cover90'][0]:.0f} to {goal['cover90'][1]:.0f}% of hours with demand inside the "
+        f"90% range | {each('cover90', 1)} |",
+        f"| {goal['mape'][1]:.1f}% error or less on the median grid | {each('mape', 1)} |",
+        f"over the limit in {goal['over'][1]:.1f}% of hours or less | {each('over', 2)} | Missed",
+        f"| {goal['energy'][1]:.1f}% or less of the loads' energy given up | {each('energy', 1)} |",
+        f"({sum(t['load'] for t in terms.values()) / 1e3:.0f} GW in total, against "
+        f"{past.min():.0f} to {past.max():.0f})",
+    ):
+        assert claim in text, claim
+    # The words: every winter tighter than the last, and which of the two the live loads miss.
+    assert before["energy"].is_sorted()
+    assert before["over"].is_sorted()
+    both = (live["over"] > goal["over"][1]) & (live["energy"] > goal["energy"][1])
+    assert live.filter(both)["winter"].to_list() == [2025, 2026]
+
+
+@pytest.mark.skipif(not STUDY.exists(), reason="the study has not been run")
 def test_recheck_passes_and_can_fail() -> None:
     recheck = script("recheck")
     study = json.loads(STUDY.read_text(encoding="utf-8"))
@@ -169,4 +201,5 @@ def test_recheck_passes_and_can_fail() -> None:
     study["arms"]["model_margin"]["gw"] += 0.1
     study["gain"]["model"]["hi"] -= 0.4
     study["accuracy"]["average_better"] -= 1
-    assert recheck.compare(ours, study) == 3
+    study["winters"][0]["over"] += 0.02
+    assert recheck.compare(ours, study) == 4

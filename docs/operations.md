@@ -55,7 +55,7 @@ Everything runs on GitHub, with no servers and no secrets beyond the token Actio
 | --- | --- | --- |
 | `ci.yml` | Every push and pull request | Lint, types, tests, website build, browser tests, container |
 | `daily.yml` | 17:20 UTC, and 18:50 as a last chance | Issues a forecast, scores past ones, deploys |
-| `site.yml` | Changes to `web/`, or by hand | Rebuilds and deploys the website |
+| `site.yml` | Changes to `web/` or to how live days are scored, or by hand | Rebuilds and deploys the website |
 
 To release a new model: `slackwatt train`, `tar -czf bundle.tar.gz bundle`, attach it to a new release tagged
 `model-YYYY-MM`, then change `BUNDLE_TAG` and `BUNDLE_SHA256` in `daily.yml`. Every ledger entry records the bundle's id, so the

@@ -1,11 +1,11 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 107 tests; no downloads needed
+uv run pytest -n auto                          # 115 tests; no downloads needed
 cd web && npm test                             # 15 unit tests of the browser code
-npm run build && npm run e2e                   # 6 browser tests, each at desktop and phone size; needs `slackwatt export` first
+npm run build && npm run e2e                   # 7 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
-uv run python scripts/mutate.py                # 52 deliberate bugs
+uv run python scripts/mutate.py                # 57 deliberate bugs
 uv run python scripts/benchmark.py             # needs the model bundle and the data
 ```
 
@@ -22,16 +22,17 @@ The first three run on every push, along with type checks, linting and a build o
 | [Operators](../tests/test_operators.py) | An opponent made weaker than it is: a forecast left an hour off, or an error that repeats every day held against it |
 | [Whole study](../tests/test_report.py) | A broken path from forecasts to published numbers. It runs on a made-up grid where the right ranking is known |
 | [Daily run](../tests/test_pipeline.py) | Train, package, forecast, record, score and export, end to end. Also late data, faulty data, a source that is down and an altered model file |
+| [Targets](../tests/test_trial.py) | A target changed after its results began to arrive, a late forecast that counts as on time, or a figure that differs from the one worked out by hand |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
 | [Documents](../tests/test_docs.py) | A finding in the README, the methods, the decisions or the model card that does not match the study, or a formula or chart that GitHub cannot draw |
 | [Browser](../web/e2e/site.spec.ts) | A page that does not work, an altered ledger that passes, accessibility faults (axe) or sideways scrolling |
 
 ## Does someone else get the same numbers?
 
-[`recheck.py`](../scripts/recheck.py) recomputes 61 headline figures from the two published data files: the load in every arm, the loads set in
-advance, forecast errors, counts of better and worse grids, and the intervals. It uses nothing from the package. The one thing it takes
-from the results is each margin, and it checks that no other margin would have allowed even 0.5% more load on the earlier years. It
-fails if a figure cannot be reproduced.
+[`recheck.py`](../scripts/recheck.py) recomputes 81 headline figures from the two published data files: the load in every arm, the loads set in
+advance, forecast errors, counts of better and worse grids, the intervals, and the past winters behind the live targets. It uses nothing
+from the package. The one thing it takes from the results is each margin, and it checks that no other margin would have allowed even 0.5%
+more load on the earlier years. It fails if a figure cannot be reproduced.
 
 Three Claude sessions other than the one that wrote the project did this first, each with its own code:
 
@@ -52,8 +53,12 @@ The sessions also questioned the wording of findings, and the README and the web
 ## Would the tests notice?
 
 `scripts/mutate.py` plants one plausible bug at a time in a copy of the code, such as a lag shortened by a day or a margin cut
-in half, and checks that the named tests fail. All 52 are caught. Three were not at first, and each showed which test was
+in half, and checks that the named tests fail. All 57 are caught. Three were not at first, and each showed which test was
 missing or too weak. For example, nothing checked that the average of the two forecasts used both of them.
+
+One browser test had the same weakness. It compared the width of the page with that of the window, to catch sideways scrolling. On a phone the
+window grows with the page, so the test could not fail there, and on narrow screens an opened table of hours did push the page wider. It showed
+when the fault was put back on purpose and the test still passed. It now compares with the width of the layout, at two phone sizes.
 
 ## Does the alarm work?
 

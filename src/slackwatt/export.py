@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from slackwatt import ledger
+from slackwatt import ledger, trial
 from slackwatt.evaluate import valid_operator
 from slackwatt.live import PUBLISHED, Terms, score
 from slackwatt.regions import REGIONS
@@ -141,6 +141,7 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
             "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "issues": issues,
             "scores": days.to_dicts(),
+            "trial": trial.progress(book, s, datetime.now(UTC).date()),
             "ledger": [n.as_posix() for n in names],
         },
     )

@@ -227,6 +227,25 @@ own error, which flatters the operators here.
 | Sat 2021-02-13 | 4.32 | 3.22 | 6 | 4 | 22 |
 | Sun 2024-01-14 | 4.27 | 3.40 | 4 | 3 | 22 |
 
+## The same 100 days in past winters
+
+From 22 December to 31 March, measured in the way that the
+[first 100 live days](decisions.md#targets-for-the-first-100-live-days) will be. `cover90` is the percentage of hours inside the 90%
+range, `mape` the error of the median grid, `over` the percentage of hours in which a load took its grid over the limit, and `energy` the
+percentage that the loads gave up. The live loads are smaller, but were chosen on these same winters, which flatters them. The first
+winter has no December, because the test years start in January.
+
+| loads | winter | days | cover90 | mape | over | energy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| set before each year | 2023 | 90 | 90.2 | 2.58 | 0.12 | 0.27 |
+| set before each year | 2024 | 101 | 88.7 | 2.69 | 0.28 | 0.57 |
+| set before each year | 2025 | 100 | 88.6 | 2.71 | 0.41 | 1.16 |
+| set before each year | 2026 | 100 | 88.3 | 2.84 | 0.44 | 2.09 |
+| live | 2023 | 90 | 90.2 | 2.58 | 0.03 | 0.05 |
+| live | 2024 | 101 | 88.7 | 2.69 | 0.16 | 0.26 |
+| live | 2025 | 100 | 88.6 | 2.71 | 0.20 | 0.54 |
+| live | 2026 | 100 | 88.3 | 2.84 | 0.30 | 1.26 |
+
 ## Headroom by region (MW, mean over years)
 
 `margin` is the multiple chosen before 2023. Later years choose again from all the years before them.

@@ -6,7 +6,8 @@
 
 Nothing here imports slackwatt, so a mistake would have to be made twice to pass. Most formulas were
 first written by separate AI sessions that were given docs/methods.md and the data, but not src/. The
-session that wrote the project tidied them and added the intervals. docs/testing.md says more.
+session that wrote the project tidied them and added the intervals and the past winters.
+docs/testing.md says more.
 
     uv run scripts/recheck.py        # exits with 1 if a published number cannot be reproduced
 
@@ -203,8 +204,38 @@ def headroom(g, margins, counts):
     return rows, draws
 
 
+def winters(hours, offered):
+    """From 22 December to 31 March: every hour with a known demand, under the margin and the load
+    offered to each region in that calendar year."""
+    names = ("demand", "q05", "q50", "q95", "limit")
+    found = {}
+    for year in sorted({y for _, y in offered}):
+        days = pl.date(year - 1, 12, 22), pl.date(year, 3, 31)
+        season = hours.filter(pl.col("day").is_between(*days), pl.col("day") >= pl.date(2023, 1, 1))
+        season = season.filter(pl.col("demand").is_not_null())
+        inside = over = 0
+        errors, given_up = {}, []
+        for (ba, day), g in season.group_by("ba", "day"):
+            demand, low, middle, high, limit = (g[c].to_numpy().astype(float) for c in names)
+            margin, load = offered[ba, day.year]
+            told = limit - middle - margin * np.maximum(high - middle, 1.0)
+            drawn = np.minimum(load, np.maximum(told, 0.0))
+            errors.setdefault(day, []).append(100 * np.mean(abs(middle - demand) / demand))
+            given_up.append(100 * np.mean(load - drawn) / load)
+            inside += np.sum((low <= demand) & (demand <= high))
+            over += np.sum(drawn > np.maximum(limit - demand, 0.0))
+        found[year] = {
+            "days": len(errors),
+            "cover90": 100 * inside / season.height,
+            "mape": np.mean([np.median(e) for e in errors.values()]),
+            "over": 100 * over / season.height,
+            "energy": np.mean(given_up),
+        }
+    return {f"winter {y}, {k}": v for y, w in found.items() for k, v in w.items()}
+
+
 def recompute(hours: pl.DataFrame, arms: pl.DataFrame) -> dict[str, float]:
-    hours = hours.sort("ba", "valid")
+    every = hours = hours.sort("ba", "valid")
     off = 0
     for _, g in hours.group_by("ba"):
         again, stated = corrected(g), g["operator_unbiased"].to_numpy()
@@ -241,6 +272,12 @@ def recompute(hours: pl.DataFrame, arms: pl.DataFrame) -> dict[str, float]:
     with ThreadPoolExecutor(8) as pool:
         done = list(pool.map(lambda x: headroom(x[1], margins[x[0]], counts), groups))
     rows = pl.DataFrame([r for region, _ in done for r in region])
+    offered = {
+        (ba, r["year"]): (margins[ba][r["year"], "model_margin"], r["before"])
+        for (ba, _), (region, _) in zip(groups, done, strict=True)
+        for r in region
+        if r["arm"] == "model_margin"
+    }
     out["margins that another beats by 0.5%"] = rows["beaten"].sum()
     mean = rows.group_by("arm").agg(
         pl.col("load", "before").sum() / 1e3 / len(years), pl.col("hours", "energy").mean()
@@ -256,7 +293,7 @@ def recompute(hours: pl.DataFrame, arms: pl.DataFrame) -> dict[str, float]:
             gain = (total[arm] - total["operator_margin"]) / 1e3 / len(years)
             out[f"{where}{arm} v operators, low GW"] = np.quantile(gain, 0.025)
             out[f"{where}{arm} v operators, high GW"] = np.quantile(gain, 0.975)
-    return out
+    return out | winters(every, offered)
 
 
 def published(s: dict) -> dict[str, tuple[float, float]]:
@@ -287,6 +324,9 @@ def published(s: dict) -> dict[str, tuple[float, float]]:
         for name, g in a.items():  # other draws of weeks move an end by about 0.1
             out[f"{where}{name}_margin v operators, low GW"] = (g["lo"], 0.25)
             out[f"{where}{name}_margin v operators, high GW"] = (g["hi"], 0.25)
+    off_by = {"days": 0, "cover90": 0.1, "mape": 0.01, "over": 0.01, "energy": 0.01}
+    for w in s["winters"]:
+        out |= {f"winter {w['winter']}, {k}": (w[k], slack) for k, slack in off_by.items()}
     return out
 
 

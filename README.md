@@ -97,7 +97,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 107 tests, no downloads needed
+uv run pytest -n auto                 # 115 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -118,9 +118,9 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
 - **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests cover desktop, phone, accessibility
   and a tampered ledger.
-- **By breaking it.** A script plants 52 plausible bugs, one at a time. Each one makes a test fail.
+- **By breaking it.** A script plants 57 plausible bugs, one at a time. Each one makes a test fail.
 - **For honest numbers.** A test fails if the findings above do not match the output of the study.
-- **From outside.** [`recheck.py`](scripts/recheck.py) recomputes 61 headline figures from the published data, without using any of the
+- **From outside.** [`recheck.py`](scripts/recheck.py) recomputes 81 headline figures from the published data, without using any of the
   project's code.
 
 [testing.md](docs/testing.md) has the commands, benchmarks and security checks.
@@ -144,7 +144,10 @@ connected everywhere at once. No grid operator is involved, and nothing here is 
 
 ## What comes next
 
-The test years are used up, so each of these will be judged on the live record.
+The first 100 live days have [five targets](docs/decisions.md#targets-for-the-first-100-live-days), set before any day was scored. Going by
+past winters, I expect to miss two of them.
+
+The test years are used up, so each of these ideas will also be judged on the live record.
 
 - **Observed holidays.** The [two worst days](docs/results.md#its-worst-days) since 2021 were Mondays that stood in for a
   Sunday holiday. The calendar knows only the holiday's own date.

@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["web/**", "src/slackwatt/export.py", ".github/workflows/site.yml"]
+    paths:
+      ["web/**", "src/slackwatt/export.py", "src/slackwatt/live.py", "src/slackwatt/trial.py", ".github/workflows/site.yml"]
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:

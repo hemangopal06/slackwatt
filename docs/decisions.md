@@ -113,6 +113,30 @@ record at the time, so [results.md](results.md) repeats the experiment with the 
 **Two ways to count headroom.** The largest load that would have met the terms is a generous measure, because it is picked
 after the fact. The second measure fixes the load on earlier years and counts what happened next.
 
+## Targets for the first 100 live days
+
+Before the test years were scored, the project had [two questions](https://github.com/hemangopal06/slackwatt/blob/89ad398/README.md#the-problem) on record. What does it cost to act on a
+forecast? About half of the headroom. Does Slackwatt do better than the forecasts operators already publish? Not once their steady errors are
+removed. There were no pass marks, so nothing on this page claims to have met one.
+
+The live record has five. I set them on 22 December 2026, with one forecast on record and no day scored. They stay as they are until the last
+day, 31 March 2027, and [the site](https://hemangopal06.github.io/slackwatt/#record) shows where they stand.
+
+| Target | Same days of the last four winters | I expect it to be |
+| --- | --- | --- |
+| 95 of 100 forecasts on record before their day begins | Nothing ran live | Met |
+| 88 to 92% of hours with demand inside the 90% range | 90.2, 88.7, 88.6, 88.3% | Close |
+| 3.0% error or less on the median grid | 2.6, 2.7, 2.7, 2.8% | Met |
+| Loads over the limit in 0.1% of hours or less | 0.12, 0.28, 0.41, 0.44% | Missed |
+| 0.5% or less of the loads' energy given up | 0.3, 0.6, 1.2, 2.1% | Missed |
+
+The last two are the terms that the loads were sized for, so they belong here even though I expect to miss them. Each winter was tighter than
+the one before. The live loads are smaller than those in the table (61 GW in total, against 73 to 89), but on the winters they were chosen
+from, they would still have missed both in 2025 and 2026. [results.md](results.md#the-same-100-days-in-past-winters) has both sets.
+
+Beating the operators is not on the list. Their corrected forecasts were closer in the test years, and the model has not changed since. The
+site shows the two errors side by side.
+
 ## The system
 
 | Decision | Why | Given up |

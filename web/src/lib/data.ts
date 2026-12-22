@@ -40,11 +40,40 @@ export interface DayScore {
   hours_over: number;
 }
 
+export interface Goal {
+  low: number;
+  high: number;
+  /** Null until a day has been scored. */
+  now: number | null;
+  ok: boolean | null;
+}
+
+/** Targets for the first 100 live days, set before any of them was scored. */
+export interface Trial {
+  start: string;
+  end: string;
+  /** Days that have begun, and days with a score. */
+  due: number;
+  scored: number;
+  targets: Record<"on_time" | "cover90" | "mape" | "over" | "energy", Goal>;
+}
+
 export interface Live {
   generated_at: string;
   issues: Issue[];
   scores: DayScore[];
+  trial: Trial;
   ledger: string[];
+}
+
+/** The backtest on the same days of a past winter, with loads set before that year. */
+export interface Winter {
+  winter: number;
+  days: number;
+  cover90: number;
+  mape: number;
+  over: number;
+  energy: number;
 }
 
 export interface ArmTotal {
@@ -100,6 +129,7 @@ export interface Study {
   /** How many of the 44 seasonal records each year set. */
   records: Record<string, number>;
   years: { year: number; arm: string; gw: number; share: number }[];
+  winters: Winter[];
   regions: RegionResult[];
 }
 

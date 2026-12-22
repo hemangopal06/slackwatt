@@ -12,7 +12,7 @@ import polars as pl
 import pytest
 from typer.testing import CliRunner
 
-from slackwatt import bundle, cli, export, ledger, live
+from slackwatt import bundle, cli, export, ledger, live, trial
 from slackwatt.backtest import QCOLS, to_frame
 from slackwatt.calibrate import MIN_DAYS
 from slackwatt.features import build, weather_paths
@@ -39,7 +39,9 @@ def packed(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
     return out, bundle.save(out, model, TERMS, history, "2024-11-08")
 
 
-def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
+def test_the_whole_live_path(
+    packed: tuple[Path, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     folder, ident = packed
     model, terms, history, loaded = bundle.load(folder)
     assert loaded == ident
@@ -72,9 +74,17 @@ def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
     # The made-up operators are 1% off, PJM too once its hour is right.
     assert (s["operator_forecast"] / s["demand"] - 1).abs().max() == pytest.approx(0.01)
     out = tmp_path / "site"
+    monkeypatch.setattr(trial, "START", DAY)
+    monkeypatch.setattr(trial, "END", DAY)
     export.live(out, record, demand)
     page = json.loads((out / "live.json").read_text())
     assert page["scores"][0]["regions"] == len(REGIONS)
+    # The targets are judged on the same hours as the scores by day.
+    goals = page["trial"]["targets"]
+    assert (page["trial"]["due"], page["trial"]["scored"], goals["on_time"]["now"]) == (1, 1, 1)
+    for name in ("cover90", "mape"):
+        assert goals[name]["now"] == pytest.approx(page["scores"][0][name])
+    assert goals["over"]["now"] == pytest.approx(100 * page["scores"][0]["hours_over"] / s.height)
     # Their error repeats every day. Without it they are perfect.
     assert page["scores"][0]["operator_mape"] == pytest.approx(1.0, abs=0.01)
     assert page["scores"][0]["operator_unbiased_mape"] < 0.05

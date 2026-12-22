@@ -14,7 +14,7 @@ from typing import Any
 
 import polars as pl
 
-from slackwatt import bundle, export
+from slackwatt import bundle, export, trial
 from slackwatt import study as st
 from slackwatt.backtest import FIRST_FOLD, QCOLS, TEST_START, average
 from slackwatt.calibrate import calibrate, history_needed
@@ -288,6 +288,22 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
     first = rows.filter(pl.col("year") == TEST_START, pl.col("arm") == "model_margin")
     before = {b: (x, m) for b, x, m in first.select("ba", "commit_load", "margin").iter_rows()}
     days = test["day"]
+    offered = {
+        "set before each year": rows.filter(arm="model_margin").select(
+            "ba", "year", "margin", load="commit_load"
+        ),
+        "live": pl.DataFrame(
+            [
+                {"ba": ba, "year": y, "margin": t.margin, "load": t.load}
+                for ba, t in terms.items()
+                for y in years
+            ]
+        ),
+    }
+    winters = pl.concat(
+        trial.winters(test, t, lim).select(pl.lit(name).alias("loads"), pl.all())
+        for name, t in offered.items()
+    )
     study: dict[str, Any] = {
         "period": [str(days.min()), str(days.max())],
         "rho": RHO,
@@ -320,6 +336,7 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         "records": {str(y): n for y, n in st.record_years(demand).items()},
         "replication": replicate(demand),
         "years": by_year.to_dicts(),
+        "winters": winters.filter(loads="set before each year").drop("loads").to_dicts(),
         "regions": [
             {k: r[k] for k in ("ba", "mape", "operator_mape", "unbiased_mape", "cover90")}
             | {"headroom": head[r["ba"]]}
@@ -338,6 +355,7 @@ def publish(out: Path, results: Path = Path("results"), docs: Path = Path("docs"
         "sensitivity": sens,
         "coverage": cover,
         "worst_days": worst_days(cal),
+        "winters": winters,
     }
     if pretrained.height:
         tables["zero_shot"] = pretrained
@@ -671,6 +689,16 @@ forecast more than 10% too low. The `unbiased` columns are the operators' correc
 own error, which flatters the operators here.
 
 {_table(t["worst_days"], f)}
+
+## The same 100 days in past winters
+
+From 22 December to 31 March, measured in the way that the
+[first 100 live days](decisions.md#targets-for-the-first-100-live-days) will be. `cover90` is the percentage of hours inside the 90%
+range, `mape` the error of the median grid, `over` the percentage of hours in which a load took its grid over the limit, and `energy` the
+percentage that the loads gave up. The live loads are smaller, but were chosen on these same winters, which flatters them. The first
+winter has no December, because the test years start in January.
+
+{_table(t["winters"], {"cover90": ".1f", "mape": ".2f", "over": ".2f", "energy": ".2f"})}
 
 ## Headroom by region (MW, mean over years)
 
