@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { localDays, localHour } from "../lib/format";
+import { article, localDays, localHour } from "../lib/format";
 
 const hour = (iso: string) => Date.parse(iso) / 3600000;
 const day = (iso: string) => Date.parse(iso) / 86400000;
@@ -30,4 +30,13 @@ it("gives the days when clocks change 23 and 25 hours", () => {
 it("reads the local hour across a clock change", () => {
   const at = (iso: string) => localHour(Date.parse(iso) / 1000, "America/New_York");
   expect([at("2025-11-02T04:00Z"), at("2025-11-02T05:00Z"), at("2025-11-02T06:00Z")]).toEqual([0, 1, 1]);
+});
+
+it("chooses the article by how a number is said", () => {
+  expect(["8 MW", "80 MW", "800 MW", "8,500 MW", "11 GW", "11.5 GW", "18.2 GW"].map(article)).toEqual(
+    Array(7).fill("An"),
+  );
+  expect(["1 MW", "50 MW", "110 MW", "180 MW", "1,100 MW", "1,800 MW", "10.8 GW"].map(article)).toEqual(
+    Array(7).fill("A"),
+  );
 });

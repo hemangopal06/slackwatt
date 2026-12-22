@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 export const num = (x: number, digits = 0) =>
   x.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
@@ -5,6 +7,9 @@ export const pct = (x: number, digits = 0) => `${num(100 * x, digits)}%`;
 
 /** Megawatts, switching to gigawatts once four digits stop being readable. */
 export const power = (mw: number) => (mw >= 10000 ? `${num(mw / 1000, 1)} GW` : `${num(mw)} MW`);
+
+/** "A" or "An", by how the number that follows is said: an 800, an 8.5, an 11,000, an 18.2, but a 1,100. */
+export const article = (number: string) => (/^(8|1[18](?!\d))/.test(number) ? "An" : "A");
 
 /** "6 pm" in the region's own time. */
 export const clock = (epoch: number, tz: string) =>
@@ -55,3 +60,6 @@ export const shortDate = (day: string) =>
   }).format(new Date(`${day}T12:00:00Z`));
 
 export const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(" ");
+
+/** Custom properties for the stylesheet, which React's own type does not know. */
+export const vars = (values: Record<`--${string}`, string | number>) => values as CSSProperties;

@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { yearlyCuts } from "../lib/cuts";
 import { getHours, type Hours, type RegionMeta, type Study } from "../lib/data";
-import { localDays, num, pct, power } from "../lib/format";
+import { article, localDays, num, pct, power } from "../lib/format";
 import { headroom, outcome } from "../lib/headroom";
+import { Calendar } from "./Calendar";
+import { Opening } from "./Opening";
 
 type Mode = "hindsight" | "slackwatt" | "operator";
 
@@ -12,7 +15,6 @@ const MODES: { id: Mode; label: string }[] = [
 ];
 
 const HOURS_A_YEAR = 8766;
-const dayNumber = (year: number) => Date.UTC(year, 0, 1) / 86400000;
 
 /** Slack the load is told it may use, and the slack that was really there. */
 function series(h: Hours, mode: Mode, margin: number) {
@@ -26,49 +28,6 @@ function series(h: Hours, mode: Mode, margin: number) {
     else called[i] = h.limit[i] - (h.q50[i] + margin * Math.max(h.q95[i] - h.q50[i], 1));
   }
   return { slack, called };
-}
-
-/** Deepest cut on each day of one year, as a share of the load. */
-function dailyCuts(day: Int32Array, called: Float64Array, load: number, year: number) {
-  const first = dayNumber(year);
-  const days = new Float32Array(dayNumber(year + 1) - first).fill(Number.NaN);
-  for (let i = 0; i < called.length; i++) {
-    const d = day[i] - first;
-    if (d < 0 || d >= days.length) continue;
-    const cut = load > 0 ? 1 - Math.min(load, Math.max(called[i], 0)) / load : 0;
-    if (!(days[d] >= cut)) days[d] = cut;
-  }
-  return days;
-}
-
-const mix = (a: number[], b: number[], t: number) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
-
-function Year({ year, cuts }: { year: number; cuts: Float32Array }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const n = cuts.filter((c) => c > 0).length;
-  useEffect(() => {
-    const ctx = ref.current?.getContext("2d");
-    if (!ctx) return;
-    ctx.clearRect(0, 0, 366 * 3, 40);
-    cuts.forEach((c, i) => {
-      if (Number.isNaN(c)) return;
-      const rgb = c > 0 ? mix([244, 200, 170], [150, 52, 8], Math.min(1, c)) : [226, 236, 233];
-      ctx.fillStyle = `rgb(${rgb.join(",")})`;
-      ctx.fillRect(i * 3, 0, 3, 40);
-    });
-  }, [cuts]);
-  return (
-    <div className="yr">
-      <span>{year}</span>
-      <canvas
-        ref={ref}
-        width={366 * 3}
-        height={40}
-        role="img"
-        aria-label={`${year}: cut back on ${n} days`}
-      />
-    </div>
-  );
 }
 
 export function Simulator({ regions, study }: { regions: RegionMeta[]; study: Study }) {
@@ -104,28 +63,17 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
   }, [h, mode, result.margin, study]);
 
   const out = useMemo(() => (run ? outcome(load, run.called, run.slack) : undefined), [run, load]);
-  const years = useMemo(() => {
-    if (!h || !run) return [];
-    const day = localDays(h.hour, meta.tz);
-    const from = new Date(day[0] * 86400000).getUTCFullYear();
-    const to = new Date(day[day.length - 1] * 86400000).getUTCFullYear();
-    return Array.from({ length: to - from + 1 }, (_, i) => from + i).map((y) => ({
-      y,
-      cuts: dailyCuts(day, run.called, load, y),
-    }));
-  }, [h, run, load, meta.tz]);
+  const day = useMemo(() => (h ? localDays(h.hour, meta.tz) : []), [h, meta.tz]);
+  const years = useMemo(() => (run ? yearlyCuts(day, run.called, load) : []), [day, run, load]);
 
   const over = out ? out.exceeded * HOURS_A_YEAR : 0;
 
   return (
     <section id="try">
-      <header>
-        <h2>Connect a data center and see what happens</h2>
-        <p>
-          Choose a grid and a size. Your browser replays every hour of {study.period[0].slice(0, 4)}–
-          {study.period[1].slice(0, 4)}, using only forecasts that existed the day before.
-        </p>
-      </header>
+      <Opening title="Connect a data center and see what happens">
+        Choose a grid and a size. Your browser replays every hour of {study.period[0].slice(0, 4)}–
+        {study.period[1].slice(0, 4)}, using only forecasts that existed the day before.
+      </Opening>
       <div className="panel lab">
         <div className="controls">
           <div>
@@ -187,9 +135,9 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
           {out && (
             <>
               <p className="verdict">
-                A <b>{power(load)}</b> data center would have kept <b>{pct(1 - out.curtailed, 2)}</b> of its
-                energy. It would have cut back in <b>{num(out.hoursCalled * HOURS_A_YEAR)}</b> hours a year,
-                and{" "}
+                {article(power(load))} <b>{power(load)}</b> data center would have kept{" "}
+                <b>{pct(1 - out.curtailed, 2)}</b> of its energy. It would have cut back in{" "}
+                <b>{num(out.hoursCalled * HOURS_A_YEAR)}</b> hours a year, and{" "}
                 {over < 0.05 ? (
                   <b>never pushed the grid past its record.</b>
                 ) : (
@@ -198,34 +146,7 @@ export function Simulator({ regions, study }: { regions: RegionMeta[]; study: St
                   </span>
                 )}
               </p>
-              <div className="cal">
-                <h3>How hard it had to cut, each day</h3>
-                <div className="yr">
-                  <span />
-                  <div className="months" aria-hidden="true">
-                    {["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"].map((m, i) => (
-                      <span key={i}>{m}</span>
-                    ))}
-                  </div>
-                </div>
-                {years.map(({ y, cuts }) => (
-                  <Year key={y} year={y} cuts={cuts} />
-                ))}
-                <div className="legend">
-                  <span>
-                    <i style={{ background: "rgb(226,236,233)" }} />
-                    ran in full
-                  </span>
-                  <span>
-                    <i style={{ background: "rgb(244,200,170)" }} />
-                    small cut
-                  </span>
-                  <span>
-                    <i style={{ background: "rgb(150,52,8)" }} />
-                    stopped entirely
-                  </span>
-                </div>
-              </div>
+              <Calendar years={years} />
             </>
           )}
         </div>

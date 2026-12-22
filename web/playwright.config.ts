@@ -10,6 +10,13 @@ export default defineConfig({
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "phone", use: { ...devices["Pixel 7"] } },
+    // Working on the site takes one browser. CI has the engines of Firefox and Safari as well.
+    ...(process.env.CI
+      ? [
+          { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+          { name: "iphone", use: { ...devices["iPhone 15"] } },
+        ]
+      : []),
   ],
   webServer: {
     command: "npm run preview",

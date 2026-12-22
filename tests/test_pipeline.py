@@ -109,6 +109,29 @@ def test_the_whole_live_path(
     assert "demand" not in page["issues"][0]["regions"]["PJM"]
 
 
+def test_only_the_newest_forecast_shows_what_calibration_changed(tmp_path: Path) -> None:
+    record, out = tmp_path / "record", tmp_path / "site"
+    for day in (DAY, DAY + timedelta(1)):
+        noon = datetime(day.year, day.month, day.day, 17)
+        fc = pl.DataFrame(
+            {"ba": "PJM", "valid": [noon, noon + timedelta(hours=1)], "extra": [0, 100]}
+        )
+        fc = fc.with_columns(
+            *(pl.lit(500.0).alias(c) for c in QCOLS),
+            *(
+                pl.col("extra").add(int(c[1:])).alias(f"raw_{c}") for c in QCOLS
+            ),  # raw_q05 is 5, 105
+            calibrated=True,
+        )
+        issued = noon.replace(tzinfo=UTC) - timedelta(1)
+        ledger.append(record, live.entry(fc, TERMS, day, issued, "m"))
+    export.live(out, record, make_demand(datetime(2024, 10, 20), datetime(2024, 11, 9)))
+    newest, older = json.loads((out / "live.json").read_text())["issues"]
+    before = {"q05": [5, 105], "q50": [50, 150], "q95": [95, 195]}
+    assert newest["regions"]["PJM"]["before"] == before
+    assert "before" not in older["regions"]["PJM"]
+
+
 def test_a_changed_bundle_is_refused(packed: tuple[Path, str], tmp_path: Path) -> None:
     folder, _ = packed
     for f in folder.rglob("*"):

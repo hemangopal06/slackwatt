@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import type { Call, RegionMeta } from "../lib/data";
 import { clock, num } from "../lib/format";
+import { useProbe } from "../lib/useProbe";
 import { useWidth } from "../lib/useWidth";
 import { Scroll } from "./Scroll";
+import { Tip } from "./Tip";
 
 const H = 270;
 const M = { left: 58, right: 12, top: 16, bottom: 26 };
@@ -18,10 +20,8 @@ export function ticks(lo: number, hi: number, n = 4): number[] {
 }
 
 export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
-  const [at, setAt] = useState<number>();
   const frame = useRef<HTMLDivElement>(null);
   const W = useWidth(frame, 900);
-  const box = useRef<SVGSVGElement>(null);
   const n = call.hours.length;
   const actual = call.demand?.some((d) => d !== null) ? call.demand : undefined;
   const all = [...call.q05, ...call.q95, call.limit, ...(actual ?? []).filter((d) => d !== null)];
@@ -34,13 +34,10 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
     .map((_, i) => `L${x(n - 1 - i)},${y(call.q05[n - 1 - i])}`)
     .join("")}Z`;
 
-  const move = (clientX: number) => {
-    const r = box.current?.getBoundingClientRect();
-    if (!r) return;
-    const px = ((clientX - r.left) / r.width) * W;
+  const [at, probe] = useProbe((px) => {
     const i = Math.round(((px - M.left) / (W - M.left - M.right)) * (n - 1));
-    setAt(Math.max(0, Math.min(n - 1, i)));
-  };
+    return Math.max(0, Math.min(n - 1, i));
+  });
 
   return (
     <>
@@ -58,13 +55,10 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
       </div>
       <div className="chart" ref={frame}>
         <svg
-          ref={box}
           viewBox={`0 0 ${W} ${H}`}
           role="img"
           aria-label={`Hourly demand forecast for ${meta.name}. The same numbers are in the table below.`}
-          onPointerMove={(e) => move(e.clientX)}
-          onPointerDown={(e) => move(e.clientX)}
-          onPointerLeave={() => setAt(undefined)}
+          {...probe}
         >
           {ticks(lo, hi).map((t) => (
             <g key={t}>
@@ -123,14 +117,7 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
           )}
         </svg>
         {at !== undefined && (
-          <div
-            className="tip"
-            style={{
-              left: `${(x(at) / W) * 100}%`,
-              top: 0,
-              transform: `translateX(${at > n / 2 ? "calc(-100% - 12px)" : "12px"})`,
-            }}
-          >
+          <Tip x={x(at) / W} top={4} above>
             <strong>{clock(call.hours[at], meta.tz)}</strong>
             <br />
             Forecast {num(call.q50[at])} MW ({num(call.q05[at])}–{num(call.q95[at])})
@@ -142,7 +129,7 @@ export function DayChart({ call, meta }: { call: Call; meta: RegionMeta }) {
               </>
             )}
             Load may draw {num(call.draw[at])} of {num(call.load)} MW
-          </div>
+          </Tip>
         )}
       </div>
       <details>

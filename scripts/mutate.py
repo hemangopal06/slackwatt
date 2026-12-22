@@ -86,6 +86,8 @@ MUTATIONS = [
     ("bundle.py", "if _sha256(folder / name) != want:", "if False:", "pipeline"),
     ("ingest/eia930.py", "- interval 1 hour as valid", "- interval 0 hour as valid", "ingest"),
     ("api.py", "round(site * d / pool, 3)", "round(min(site, d), 3)", "api"),
+    ("export.py", "if e is book[-1]:", "if True:", "pipeline"),
+    ("export.py", '[q[i] for q in r["raw"]]', '[q[0] for q in r["raw"]]', "pipeline"),
 ]  # fmt: skip
 
 

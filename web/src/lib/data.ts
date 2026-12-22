@@ -15,6 +15,8 @@ export interface Call {
   limit: number;
   load: number;
   draw: number[];
+  /** The newest forecast as it was before calibration. */
+  before?: { q05: number[]; q50: number[]; q95: number[] };
   /** Present once the day has happened. */
   demand?: (number | null)[];
 }

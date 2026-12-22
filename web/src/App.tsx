@@ -29,10 +29,11 @@ export function App() {
           <a className="mark" href="#top">
             <svg viewBox="0 0 32 32" aria-hidden="true">
               <path
+                className="slack"
                 d="M4 10c7 12 17 12 24 0"
                 fill="none"
                 stroke="#8fdccd"
-                strokeWidth="3.4"
+                strokeWidth="2.9"
                 strokeLinecap="round"
               />
               <path d="M4 25h24" stroke="#ffb27d" strokeWidth="3.4" strokeLinecap="round" />
@@ -65,7 +66,7 @@ export function App() {
             <Simulator regions={data.regions} study={data.study} />
             <Findings study={data.study} regions={data.regions} />
             <TrackRecord live={data.live} winters={data.study.winters} />
-            <Method study={data.study} />
+            <Method study={data.study} newest={data.live.issues[0]} regions={data.regions} />
           </div>
         )}
       </main>

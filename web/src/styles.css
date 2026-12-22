@@ -21,6 +21,27 @@
   --cut-3: #ffa468;
   --cut-4: #ffd0a8;
   --wide: min(1180px, 100vw - 2.5rem);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* A spring at half its critical damping: a wire pulled straight swings past once, then settles. */
+  --taut: linear(
+    0,
+    0.135 6%,
+    0.422 12%,
+    0.726 18%,
+    0.964 24%,
+    1.106 30%,
+    1.151 34%,
+    1.163 38%,
+    1.146 43%,
+    1.092 50%,
+    1.043 56%,
+    1.005 62%,
+    0.978 70%,
+    0.975 80%,
+    0.988 90%,
+    1
+  );
   color-scheme: light;
   font-family: "Archivo Variable", system-ui, sans-serif;
   font-synthesis: none;
@@ -30,19 +51,7 @@
   box-sizing: border-box;
 }
 html {
-  scroll-behavior: smooth;
   scroll-padding-top: 1rem;
-}
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-  }
 }
 body {
   margin: 0;
@@ -91,9 +100,7 @@ a {
   color: inherit;
   text-underline-offset: 0.2em;
   text-decoration-thickness: 1px;
-}
-a:hover {
-  text-decoration-thickness: 2px;
+  transition: text-decoration-color 150ms ease;
 }
 button,
 select,
@@ -101,6 +108,14 @@ input,
 textarea {
   font: inherit;
   color: inherit;
+}
+/* They show being pressed themselves. */
+button,
+summary {
+  -webkit-tap-highlight-color: transparent;
+}
+summary:active {
+  color: var(--teal-deep);
 }
 table {
   border-collapse: collapse;
@@ -158,8 +173,9 @@ header.field {
   text-decoration-color: transparent;
   padding-block: 0.3rem;
 }
-.nav a:hover {
-  text-decoration-color: currentColor;
+.nav .slack {
+  vector-effect: non-scaling-stroke;
+  transform-origin: 0 10px;
 }
 .hero {
   display: grid;
@@ -218,9 +234,9 @@ header.field {
   padding: 0.35rem 0.85rem;
   cursor: pointer;
   color: var(--field-soft);
-}
-.tabs button:hover {
-  color: var(--field-ink);
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
 }
 .tabs button[aria-pressed="true"] {
   background: var(--field-ink);
@@ -248,13 +264,17 @@ header.field {
 }
 
 .board {
+  --between: 3px;
+  --gap: 2px;
+  position: relative;
+  padding: 0;
   display: grid;
-  gap: 3px;
+  gap: var(--between);
   grid-template-columns: minmax(0, 1fr);
 }
 .row {
   display: grid;
-  grid-template-columns: 15.4rem 1fr 8.5rem;
+  grid-template-columns: 15.4rem 1fr 8.5rem 0.75rem;
   gap: 0.9rem;
   align-items: center;
   border: 0;
@@ -267,10 +287,22 @@ header.field {
 }
 button.row {
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
-button.row:hover,
+button.row:active,
 .row[aria-expanded="true"] {
   background: var(--field-2);
+}
+.chevron {
+  width: 0.75rem;
+  fill: none;
+  stroke: var(--field-soft);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.row[aria-expanded="true"] .chevron {
+  rotate: 180deg;
 }
 .row .name {
   font-weight: 560;
@@ -292,12 +324,17 @@ button.row:hover,
 .cells {
   display: grid;
   grid-template-columns: repeat(24, 1fr);
-  gap: 2px;
+  gap: var(--gap);
   height: 1.42rem;
+}
+.cells > * {
+  grid-column: calc(var(--h) + 1);
+  grid-row: 1;
 }
 .cells i {
   border-radius: 2.5px;
   background: var(--cell);
+  transition: background-color 240ms ease;
 }
 .cells i[data-cut="1"] {
   background: var(--cut-1);
@@ -322,10 +359,51 @@ button.row:hover,
   white-space: nowrap;
   width: 0;
 }
+/* Lies over the hours only, so that shares of its width are shares of the day. */
+.overlay {
+  position: absolute;
+  inset: 0 11.05rem 0 16.3rem;
+  pointer-events: none;
+}
+.beam {
+  display: block;
+  height: 100%;
+  width: calc((100% - 23 * var(--gap)) / 24);
+  border-radius: 4px;
+  background: rgb(234 250 246 / 0.2);
+  transform: translateX(calc(var(--h) * (100% + var(--gap))));
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.beam[data-lit="true"] {
+  opacity: 1;
+}
+.board .overlay .tip {
+  background: var(--field-ink);
+  color: var(--ink);
+}
 .group {
   margin-top: 0.7rem;
   font-size: 0.88rem;
   color: var(--field-soft);
+}
+.fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-top: calc(-1 * var(--between));
+  position: relative;
+  z-index: 1;
+}
+.fold > div {
+  min-height: 0;
+}
+.fold[data-open="false"] {
+  grid-template-rows: 0fr;
+}
+/* Clipped here and not in the child, which is shorter than its row while the row is partly open. */
+.fold[data-moving],
+.fold[data-open="false"] {
+  overflow: hidden;
 }
 .detail {
   background: var(--card);
@@ -359,21 +437,24 @@ button.row:hover,
     display: none;
   }
   .board {
-    gap: 7px;
+    --between: 7px;
+    --gap: 1px;
+  }
+  .overlay {
+    inset-inline: 0;
   }
   .row {
-    grid-template-columns: 1fr auto;
-    gap: 0.15rem 0.8rem;
+    grid-template-columns: 1fr auto 0.75rem;
+    gap: 0.15rem 0.6rem;
   }
   .row .cells {
-    grid-area: 2 / 1 / 3 / 3;
+    grid-area: 2 / 1 / 3 / 4;
   }
   .row.ticks > span:first-child,
   .row.ticks > span:last-child {
     display: none;
   }
   .cells {
-    gap: 1px;
     height: 1.5rem;
   }
   .cells i {
@@ -386,16 +467,31 @@ button.row:hover,
 
 /* Light sections. */
 section {
-  padding-block: 4.5rem 0;
+  padding-block: 7rem 0;
 }
-section > header {
+.opening {
+  position: relative;
   display: grid;
   gap: 0.8rem;
   margin-bottom: 1.8rem;
 }
-section > header p {
+.opening p {
   font-size: 1.08rem;
   color: var(--soft);
+}
+.wire {
+  position: absolute;
+  bottom: calc(100% + 0.9rem);
+  width: 100%;
+  height: 2.4rem;
+  overflow: visible;
+}
+.wire path {
+  fill: none;
+  stroke: var(--copper);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  transform: scaleY(0.001);
 }
 .panel {
   background: var(--card);
@@ -461,10 +557,17 @@ section > header p {
   font-stretch: 108%;
   font-variant-numeric: tabular-nums;
 }
+/* Room for the longest text, so that the calendar below stays put while the slider moves. */
 .verdict {
   font-size: clamp(1.15rem, 2vw, 1.4rem);
   line-height: 1.42;
   max-width: 46ch;
+  min-height: 3lh;
+}
+@media (max-width: 480px) {
+  .verdict {
+    min-height: 5lh;
+  }
 }
 .verdict b {
   font-weight: 700;
@@ -480,19 +583,17 @@ section > header p {
   padding: 0.55rem 1rem;
   font-weight: 620;
   cursor: pointer;
-}
-.btn:hover {
-  background: #00625a;
+  transition: background-color 150ms ease;
 }
 .btn:active {
-  transform: translateY(1px);
+  background: #00544d;
 }
 .btn.quiet {
   background: transparent;
   color: #00665f;
 }
-.btn.quiet:hover {
-  background: #e2f1ee;
+.btn.quiet:active {
+  background: #cfe6e1;
 }
 .btn:disabled {
   opacity: 0.55;
@@ -516,11 +617,23 @@ section > header p {
   gap: 0.5rem;
   font-size: 0.86rem;
 }
-.cal canvas {
+.strip {
+  position: relative;
+  touch-action: pan-y;
+}
+.strip canvas {
   width: 100%;
   height: 2.1rem;
   display: block;
-  border-radius: 4px;
+  clip-path: inset(0 0 0 0 round 4px);
+}
+.needle {
+  position: absolute;
+  inset-block: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
 }
 .cal .months {
   display: grid;
@@ -547,6 +660,27 @@ section > header p {
   gap: 0.95rem;
   margin-top: 1.1rem;
 }
+.bars .lane {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.bars .kept {
+  font-size: 0.86rem;
+  color: var(--soft);
+  white-space: nowrap;
+  transition: opacity 125ms ease;
+}
+/* Stands at the end of the bar being pointed at, on every bar, so that they can be compared. */
+.ruler {
+  position: absolute;
+  inset-block: -5px;
+  margin-left: -1px;
+  border-left: 2px dashed var(--ink);
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
 .bars .bar {
   display: grid;
   gap: 0.25rem;
@@ -559,7 +693,8 @@ section > header p {
 }
 .bars .fill {
   height: 20px;
-  border-radius: 0 4px 4px 0;
+  flex: none;
+  clip-path: inset(0 0 0 0 round 0 4px 4px 0);
   background: #9fb6b2;
 }
 .bars .fill.ours {
@@ -638,6 +773,7 @@ svg text.strong {
   white-space: nowrap;
   z-index: 2;
   font-variant-numeric: tabular-nums;
+  transition: opacity 125ms ease;
 }
 .scroll {
   overflow-x: auto;
@@ -741,6 +877,157 @@ details > summary {
   color: var(--soft);
   margin-top: 0.3rem;
 }
+
+/* The method: steps to read, next to a picture that stays in view and keeps up. */
+.how .steps {
+  display: grid;
+  gap: 0.4rem;
+  margin: 1.5rem -1.1rem 0;
+}
+.how li {
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  color: var(--soft);
+  transition:
+    background-color 250ms ease,
+    color 250ms ease;
+}
+.how li.now {
+  background: #e2f1ee;
+  color: var(--ink);
+}
+.how li button {
+  border: 0;
+  padding: 0;
+  background: none;
+  text-align: left;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.how li p {
+  margin-top: 0.3rem;
+}
+.picture {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 2;
+  margin: 0;
+}
+/* Room for two lines at every step, so that the picture never moves. */
+.picture .legend {
+  align-content: start;
+  column-gap: 0.9rem;
+  min-height: 3.1rem;
+}
+.picture .legend span {
+  transition: opacity 250ms ease;
+}
+.picture figcaption {
+  margin-top: 0.7rem;
+  min-height: 3.1em;
+}
+.picture svg + svg {
+  position: absolute;
+  inset: 0;
+}
+.picture .legend i {
+  width: 1.1rem;
+  height: 0.7rem;
+  border-radius: 2px;
+}
+.picture .legend .key-limit {
+  height: 0;
+  border-radius: 0;
+  border-top: 2px dashed var(--soft);
+  vertical-align: middle;
+}
+.key-band {
+  background: linear-gradient(var(--teal), var(--teal)) center / 100% 2px no-repeat rgb(0 137 123 / 0.22);
+}
+.key-was {
+  border: 1.5px dashed var(--teal-deep);
+}
+.key-may {
+  background: var(--field);
+}
+.key-want {
+  background: var(--copper-mid);
+}
+.limit {
+  stroke: var(--soft);
+  stroke-width: 1.8;
+  stroke-dasharray: 6 4;
+}
+.was {
+  fill: none;
+  stroke: var(--teal-deep);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.want {
+  fill: var(--copper-mid);
+}
+.may {
+  fill: var(--field);
+}
+.want,
+.may {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(0);
+}
+.picture[data-step="0"] .forecast {
+  clip-path: inset(0 100% 0 0);
+}
+.forecast {
+  clip-path: inset(0 0 0 0);
+}
+.picture[data-step="2"] .was {
+  opacity: 1;
+}
+.picture[data-step="3"] .want {
+  transform: none;
+}
+.picture[data-step="3"] .may {
+  transform: scaleY(var(--share));
+}
+@media (max-width: 939px) {
+  /* The steps pass under the picture. A rim in the page's color keeps them clear of it. */
+  .picture {
+    padding: 0.9rem 1rem;
+    box-shadow: 0 0 0 1.25rem var(--paper);
+  }
+}
+@media (max-height: 560px) {
+  .picture {
+    position: static;
+  }
+}
+@media print {
+  .picture {
+    display: none;
+  }
+}
+@media (min-width: 940px) {
+  .how {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 2.6rem;
+  }
+  .how .steps {
+    grid-area: 1 / 1;
+    margin-block: 0;
+    margin-right: 0;
+  }
+  .picture {
+    grid-area: 1 / 2;
+    align-self: start;
+    top: max(1rem, 50vh - 16.5rem);
+  }
+}
 .claims {
   margin-bottom: 2.4rem;
 }
@@ -761,6 +1048,203 @@ footer a {
   color: var(--field-ink);
 }
 .loading {
+  min-height: 100svh; /* or the footer would show until the data arrive */
   padding: 3rem 0;
   color: var(--field-soft);
+}
+
+/* Under a real pointer only: on a touch screen a hover would stick after the tap. */
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+  .nav a:hover {
+    text-decoration-color: currentColor;
+  }
+  .tabs button:hover:not([aria-pressed="true"]) {
+    color: var(--field-ink);
+  }
+  button.row:hover {
+    background: var(--field-2);
+  }
+  button.row:hover .chevron {
+    stroke: var(--field-ink);
+  }
+  .btn:hover:not(:active, :disabled) {
+    background: #00625a;
+  }
+  .btn.quiet:hover:not(:active, :disabled) {
+    background: #e2f1ee;
+  }
+  .controls select:hover {
+    border-color: var(--teal-deep);
+  }
+  .choice:hover,
+  .how li button:hover,
+  summary:hover {
+    color: var(--teal-deep);
+  }
+  .data tbody tr:hover {
+    background: var(--paper);
+  }
+}
+
+/* A readout fades in once. From one mark to the next it follows without delay. */
+@starting-style {
+  .tip,
+  .kept,
+  .ruler,
+  .picture .legend span {
+    opacity: 0;
+  }
+}
+
+/*
+ * Movement, for visitors who have not asked for less of it. Each entrance plays once, when it
+ * scrolls into view (lib/motion.ts). "wait" is where it starts, and without that attribute
+ * everything is already in its place.
+ */
+@media screen and (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+  .btn {
+    transition:
+      background-color 150ms ease,
+      scale 140ms var(--ease-out);
+  }
+  .btn:active {
+    scale: 0.97;
+  }
+  .chevron {
+    transition: rotate 200ms var(--ease-out);
+  }
+  .nav .slack {
+    transition: transform 350ms var(--ease-out);
+  }
+  .fold {
+    transition: grid-template-rows 280ms var(--ease-out);
+  }
+  .tip {
+    transition:
+      opacity 125ms ease,
+      scale 125ms var(--ease-out);
+  }
+  @starting-style {
+    .fold {
+      grid-template-rows: 0fr;
+    }
+    .tip {
+      scale: 0.97;
+    }
+  }
+
+  /* The slack in the wire is taken up, and the title comes up with it. */
+  .opening[data-enter="wait"] path {
+    transform: none;
+  }
+  .opening[data-enter="wait"] > :is(h2, p) {
+    opacity: 0;
+    transform: translateY(1.1rem);
+  }
+  .opening[data-enter="go"] path {
+    transition: transform 1400ms var(--taut);
+  }
+  .opening[data-enter="go"] > :is(h2, p) {
+    transition:
+      opacity 500ms ease,
+      transform 900ms var(--ease-out);
+  }
+
+  /* The day passes over the board, and tight hours light up as it reaches them. */
+  .board[data-enter="wait"] .cells i {
+    background: var(--cell);
+  }
+  .board[data-enter="go"] .cells i:not([data-cut="0"]) {
+    animation: light 700ms var(--ease-out) calc(var(--h) * 55ms) backwards;
+  }
+  .board[data-enter="go"] .beam {
+    animation: day 1400ms linear;
+  }
+
+  /* Four years of days go by. */
+  .cal[data-enter="wait"] canvas {
+    clip-path: inset(0 100% 0 0 round 4px);
+  }
+  .cal[data-enter="go"] canvas {
+    transition: clip-path 1200ms var(--ease-in-out) calc(var(--i) * 110ms);
+  }
+
+  /* Bars grow from zero, lines are drawn from the first year to the last. */
+  .bars[data-enter="wait"] .fill {
+    clip-path: inset(0 100% 0 0 round 0 4px 4px 0);
+  }
+  .bars[data-enter="go"] .fill {
+    transition: clip-path 900ms var(--ease-out) calc(var(--i) * 70ms);
+  }
+  .years[data-enter] .draw {
+    stroke-dasharray: 1;
+  }
+  .years[data-enter="wait"] .draw {
+    stroke-dashoffset: 1;
+  }
+  .years[data-enter="go"] .draw {
+    transition: stroke-dashoffset 1000ms var(--ease-in-out);
+  }
+  .years[data-enter="wait"] .appear {
+    opacity: 0;
+  }
+  .years[data-enter="go"] .appear {
+    transition: opacity 300ms ease calc(100ms + var(--i) * 230ms);
+  }
+
+  /* Operators' errors go from what they filed to what is left without the steady part. */
+  .chart[data-enter="wait"] .slide {
+    transform: translateX(var(--from));
+  }
+  .chart[data-enter="wait"] .trail {
+    transform: scaleX(0);
+  }
+  .chart[data-enter="go"] :is(.slide, .trail) {
+    transition: transform 900ms var(--ease-in-out) calc(250ms + var(--i) * 28ms);
+  }
+
+  /* Forward, the load asks for everything first and then gets what it may have. Back is quick. */
+  .forecast {
+    transition: clip-path 900ms var(--ease-in-out);
+  }
+  .want,
+  .may {
+    transition: transform 220ms var(--ease-out);
+  }
+  .picture[data-step="3"] .want {
+    transition: transform 500ms var(--ease-out) calc(var(--i) * 14ms);
+  }
+  .picture[data-step="3"] .may {
+    transition: transform 700ms var(--ease-in-out) calc(350ms + var(--i) * 14ms);
+  }
+}
+@media screen and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .mark:hover .slack {
+    transform: scaleY(0.02);
+  }
+}
+@keyframes light {
+  from {
+    background-color: var(--cell);
+  }
+}
+@keyframes day {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  8%,
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(calc(23 * (100% + var(--gap))));
+  }
 }

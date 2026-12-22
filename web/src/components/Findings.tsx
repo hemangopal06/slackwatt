@@ -1,9 +1,13 @@
-import { useRef } from "react";
+import { Fragment, useRef, useState } from "react";
 import type { RegionMeta, RegionResult, Study } from "../lib/data";
-import { num, pct } from "../lib/format";
+import { num, pct, vars } from "../lib/format";
+import { useEntrance } from "../lib/motion";
 import { REPO } from "../lib/repo";
+import { useProbe } from "../lib/useProbe";
 import { useWidth } from "../lib/useWidth";
+import { Opening } from "./Opening";
 import { Scroll } from "./Scroll";
+import { Tip } from "./Tip";
 
 const HOURS_A_YEAR = 8766;
 
@@ -68,25 +72,35 @@ const ARMS: { id: string; label: string; tone: string }[] = [
 ];
 
 function Arms({ study }: { study: Study }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEntrance(ref, 0.75);
+  const [on, setOn] = useState<string>();
   const top = study.arms.hindsight.gw;
+  const share = (id: string) => study.arms[id].gw / top;
   return (
     <div className="panel">
       <h3>Flexible load that fits under past seasonal records</h3>
-      <div className="bars">
-        {ARMS.map(({ id, label, tone }) => {
-          const a = study.arms[id];
-          return (
-            <div className="bar" key={id}>
-              <span>{label}</span>
-              <div className="track">
-                <div className={`fill ${tone}`} style={{ width: `${(100 * a.gw) / top}%` }} />
-                <span>
-                  <strong>{num(a.gw, 1)}</strong> GW
-                </span>
+      <div className="bars" ref={ref} onPointerLeave={() => setOn(undefined)}>
+        {ARMS.map(({ id, label, tone }, i) => (
+          <div className="bar" key={id} onPointerEnter={() => setOn(id)}>
+            <span>{label}</span>
+            <div className="track">
+              <div className="lane">
+                <div className={`fill ${tone}`} style={{ width: pct(share(id), 2), ...vars({ "--i": i }) }} />
+                <span className="sr">{pct(share(id))} of perfect hindsight</span>
+                {on === id && share(id) < 1 && (
+                  <span className="kept" aria-hidden="true">
+                    {pct(share(id))} kept
+                  </span>
+                )}
+                {on && <i className="ruler" style={{ left: pct(share(on), 2) }} />}
               </div>
+              <span>
+                <strong>{num(study.arms[id].gw, 1)}</strong> GW
+              </span>
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
       <p className="soft" style={{ marginTop: "1.2rem" }}>
         Total for 22 grids, averaged over {study.period[0].slice(0, 4)}–{study.period[1].slice(0, 4)}. The
@@ -107,6 +121,7 @@ const SERIES = [
 /** The same comparison year by year, as a share of what perfect hindsight allows. */
 function Years({ years }: { years: Study["years"] }) {
   const frame = useRef<HTMLDivElement>(null);
+  useEntrance(frame, 0.8);
   const W = useWidth(frame, 520);
   const H = 190;
   const all = [...new Set(years.map((y) => y.year))];
@@ -115,6 +130,9 @@ function Years({ years }: { years: Study["years"] }) {
   const x = (year: number) => 60 + ((year - all[0]) / Math.max(all.length - 1, 1)) * (W - 60 - 24);
   const y = (v: number) => H - 28 - (v / top) * (H - 44);
   const marks = Array.from({ length: Math.round(top / 0.2) + 1 }, (_, i) => i * 0.2);
+  const [at, probe] = useProbe((px) =>
+    all.reduce((a, b) => (Math.abs(x(b) - px) < Math.abs(x(a) - px) ? b : a)),
+  );
   return (
     <>
       <div className="legend">
@@ -127,13 +145,14 @@ function Years({ years }: { years: Study["years"] }) {
           Operators, corrected
         </span>
       </div>
-      <div className="chart" ref={frame}>
+      <div className="chart years" ref={frame}>
         <svg
           viewBox={`0 0 ${W} ${H}`}
           role="img"
           aria-label={`Share of hindsight headroom kept. ${lines
             .map((s) => `${s.name}: ${s.rows.map((r) => `${r.year} ${pct(r.share)}`).join(", ")}`)
             .join(". ")}.`}
+          {...probe}
         >
           {marks.map((m) => (
             <g key={m}>
@@ -143,6 +162,7 @@ function Years({ years }: { years: Study["years"] }) {
               </text>
             </g>
           ))}
+          {at && <line x1={x(at)} x2={x(at)} y1={8} y2={H - 28} stroke="var(--soft)" />}
           {all.map((v) => (
             <text key={v} x={x(v)} y={H - 8} textAnchor="middle">
               {v}
@@ -151,6 +171,8 @@ function Years({ years }: { years: Study["years"] }) {
           {lines.map((s) => (
             <path
               key={s.arm}
+              className="draw"
+              pathLength={1}
               d={s.rows.map((r, i) => `${i ? "L" : "M"}${x(r.year)},${y(r.share)}`).join("")}
               fill="none"
               stroke={s.color}
@@ -159,19 +181,35 @@ function Years({ years }: { years: Study["years"] }) {
           ))}
           {lines.flatMap((s, i) =>
             s.rows.map((r) => (
-              <Mark key={s.arm + r.year} ring={i === 0} cx={x(r.year)} cy={y(r.share)}>
-                {`${s.name}, ${r.year}: ${pct(r.share)} of hindsight, ${num(r.gw, 1)} GW`}
-              </Mark>
+              <g key={s.arm + r.year} className="appear" style={vars({ "--i": all.indexOf(r.year) })}>
+                <Mark ring={i === 0} cx={x(r.year)} cy={y(r.share)} />
+              </g>
             )),
           )}
         </svg>
+        {at && (
+          <Tip x={x(at) / W} top={2} above>
+            <strong>{at}</strong>
+            {[...lines].reverse().map((s) => {
+              const r = s.rows.find((v) => v.year === at);
+              return (
+                r && (
+                  <Fragment key={s.arm}>
+                    <br />
+                    {s.name} {pct(r.share)}, {num(r.gw, 1)} GW
+                  </Fragment>
+                )
+              );
+            })}
+          </Tip>
+        )}
       </div>
     </>
   );
 }
 
 /** A copper ring for operators, a teal dot for Slackwatt. Both stay visible when they coincide. */
-function Mark({ ring, cx, cy, children }: { ring: boolean; cx: number; cy: number; children?: string }) {
+function Mark({ ring, cx, cy }: { ring: boolean; cx: number; cy: number }) {
   return (
     <circle
       cx={cx}
@@ -180,22 +218,30 @@ function Mark({ ring, cx, cy, children }: { ring: boolean; cx: number; cy: numbe
       fill={ring ? "#fff" : "var(--teal)"}
       stroke={ring ? "var(--copper)" : "none"}
       strokeWidth="2.5"
-    >
-      {children && <title>{children}</title>}
-    </circle>
+    />
   );
 }
 
 const LEFT = 58;
 const ROW = 27;
 
-/** One row per grid: our error, its operator's, and how far off the operator's was as filed. */
+/**
+ * One row per grid: our error, its operator's, and how far off the operator's was as filed. The
+ * rings start out there and slide to where taking out the steady error puts them.
+ */
 function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, string> }) {
   const frame = useRef<HTMLDivElement>(null);
+  useEntrance(frame, 0.6);
   const W = useWidth(frame, 520);
   const cap = 12;
   const x = (v: number) => LEFT + (Math.min(v, cap) / cap) * (W - LEFT - 46);
   const height = rows.length * ROW + 30;
+  const middle = (i: number) => 16 + i * ROW;
+  const [at, probe] = useProbe((_, y) => {
+    const i = Math.round((y - middle(0)) / ROW);
+    return rows[i] && i;
+  });
+  const seen = at === undefined ? undefined : rows[at];
   return (
     <div className="panel">
       <h3>Average error of the day-ahead forecast</h3>
@@ -218,7 +264,11 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
           viewBox={`0 0 ${W} ${height}`}
           role="img"
           aria-label="Forecast error by grid. The same numbers are in the table below."
+          {...probe}
         >
+          {at !== undefined && (
+            <rect x={-8} y={middle(at) - ROW / 2} width={W + 16} height={ROW} rx="5" fill="var(--paper)" />
+          )}
           {[0, 3, 6, 9, 12].map((t) => (
             <g key={t}>
               <line x1={x(t)} x2={x(t)} y1={4} y2={height - 24} stroke="var(--line)" />
@@ -228,22 +278,30 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
             </g>
           ))}
           {rows.map((r, i) => {
-            const y = 16 + i * ROW;
-            const off = r.operator_mape > cap;
+            const y = middle(i);
+            const [fair, filed] = [x(r.unbiased_mape), x(r.operator_mape)];
             return (
-              <g key={r.ba}>
-                <title>{`${names.get(r.ba)}: Slackwatt ${num(r.mape, 1)}%, operator ${num(r.unbiased_mape, 1)}%, or ${num(r.operator_mape, 1)}% as filed`}</title>
-                <rect x={0} y={y - ROW / 2} width={W} height={ROW} fill="transparent" />
+              <g key={r.ba} style={vars({ "--i": i })}>
+                <rect x={-8} y={y - ROW / 2} width={W + 16} height={ROW} fill="transparent" />
                 <text x={0} y={y + 4} className="strong">
                   {r.ba}
                 </text>
                 <g stroke="var(--copper-mid)" strokeWidth="2">
-                  <line x1={x(r.unbiased_mape)} x2={x(r.operator_mape)} y1={y} y2={y} />
-                  <line x1={x(r.operator_mape)} x2={x(r.operator_mape)} y1={y - 5} y2={y + 5} />
+                  <line
+                    className="trail"
+                    x1={fair}
+                    x2={filed}
+                    y1={y}
+                    y2={y}
+                    style={{ transformOrigin: `${filed}px ${y}px` }}
+                  />
+                  <line x1={filed} x2={filed} y1={y - 5} y2={y + 5} />
                 </g>
-                <Mark ring cx={x(r.unbiased_mape)} cy={y} />
+                <g className="slide" style={vars({ "--from": `${filed - fair}px` })}>
+                  <Mark ring cx={fair} cy={y} />
+                </g>
                 <Mark ring={false} cx={x(r.mape)} cy={y} />
-                {off && (
+                {r.operator_mape > cap && (
                   <text x={x(cap) + 9} y={y + 4}>
                     {num(r.operator_mape, 0)}%
                   </text>
@@ -252,6 +310,19 @@ function Errors({ rows, names }: { rows: RegionResult[]; names: Map<string, stri
             );
           })}
         </svg>
+        {seen && at !== undefined && (
+          <Tip
+            x={x((seen.mape + seen.unbiased_mape) / 2) / W}
+            top={middle(at) + (at > 3 ? -ROW : ROW) / 2}
+            above={at > 3}
+          >
+            <strong>{names.get(seen.ba)}</strong>
+            <br />
+            Slackwatt {num(seen.mape, 1)}%
+            <br />
+            Operator {num(seen.unbiased_mape, 1)}%, as filed {num(seen.operator_mape, 1)}%
+          </Tip>
+        )}
       </div>
       <p className="soft" style={{ marginTop: "0.8rem" }}>
         PJM files its forecast an hour early. This site moves it to the right hour.
@@ -265,14 +336,10 @@ export function Findings({ study, regions }: { study: Study; regions: RegionMeta
   const rows = [...study.regions].sort((a, b) => a.mape - b.mape);
   return (
     <section id="found">
-      <header>
-        <h2>What I found</h2>
-        <p>
-          Studies of flexible load usually let it see the future. This one replays{" "}
-          {study.period[0].slice(0, 4)} to {study.period[1].slice(0, 4)} on 22 grids, using only forecasts
-          that existed the day before.
-        </p>
-      </header>
+      <Opening title="What I found">
+        Studies of flexible load usually let it see the future. This one replays {study.period[0].slice(0, 4)}{" "}
+        to {study.period[1].slice(0, 4)} on 22 grids, using only forecasts that existed the day before.
+      </Opening>
       <Claims study={study} names={names} />
       <div className="two">
         <Arms study={study} />

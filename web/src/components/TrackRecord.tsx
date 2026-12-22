@@ -5,6 +5,7 @@ import { type Entry, firstBroken } from "../lib/ledger";
 import { REPO } from "../lib/repo";
 import { standing } from "../lib/trial";
 import { Console } from "./Console";
+import { Opening } from "./Opening";
 import { Scroll } from "./Scroll";
 
 type Check = { state: "idle" | "busy" } | { state: "good" | "bad"; text: string };
@@ -125,14 +126,11 @@ export function TrackRecord({ live, winters }: { live: Live; winters: Winter[] }
     s.reduce((a, d) => a + f(d) * d.hours, 0) / hours;
   return (
     <section id="record">
-      <header>
-        <h2>The public track record</h2>
-        <p>
-          Every forecast is committed to GitHub before the day it describes. Each one carries the fingerprint
-          of the one before, so changing an older one breaks the chain. A change to the newest shows in{" "}
-          <a href={`${REPO}/commits/record`}>GitHub's history</a>.
-        </p>
-      </header>
+      <Opening title="The public track record">
+        Every forecast is committed to GitHub before the day it describes. Each one carries the fingerprint of
+        the one before, so changing an older one breaks the chain. A change to the newest shows in{" "}
+        <a href={`${REPO}/commits/record`}>GitHub's history</a>.
+      </Opening>
       <div className="two record">
         <div className="stack">
           <div className="panel">

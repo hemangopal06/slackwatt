@@ -13,6 +13,7 @@ import numpy as np
 import polars as pl
 
 from slackwatt import ledger, trial
+from slackwatt.backtest import QCOLS
 from slackwatt.evaluate import valid_operator
 from slackwatt.live import PUBLISHED, Terms, score
 from slackwatt.regions import REGIONS
@@ -107,6 +108,10 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
                 for h in r["hours"]
             ]
             regions[code] = {k: v for k, v in r.items() if k != "raw"}
+            if e is book[-1]:
+                # Before calibration. The site shows what it changed in the newest forecast.
+                level = {c: QCOLS.index(c) for c in PUBLISHED}
+                regions[code]["before"] = {c: [q[i] for q in r["raw"]] for c, i in level.items()}
             if any(x is not None for x in seen):
                 regions[code]["demand"] = seen
         shown = ("target_day", "issued_at", "hash", "left_out")

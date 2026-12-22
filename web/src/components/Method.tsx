@@ -1,11 +1,17 @@
-import type { Study } from "../lib/data";
+import type { Issue, RegionMeta, Study } from "../lib/data";
+import { example } from "../lib/example";
 import { num, pct } from "../lib/format";
 import { REPO } from "../lib/repo";
+import { Opening } from "./Opening";
+import { type Step, Steps } from "./Steps";
 
 const HOURS_A_YEAR = 8766;
 
-export function Method({ study }: { study: Study }) {
-  const steps = [
+export function Method(props: { study: Study; newest: Issue; regions: RegionMeta[] }) {
+  const { study, newest } = props;
+  const shown = example(newest);
+  const meta = props.regions.find((r) => r.code === shown?.code);
+  const steps: Step[] = [
     {
       title: "Collect what is known today",
       text: "Each grid's demand through yesterday, from the US Energy Information Administration, and this morning's National Weather Service forecast for 56 airports. The history uses the weather forecasts as they were issued, never the weather that followed.",
@@ -16,7 +22,7 @@ export function Method({ study }: { study: Study }) {
     },
     {
       title: "Correct the range against its own record",
-      text: "If demand has been landing outside the range too often over the past year, the range is widened until it would have been right. This is called conformal calibration.",
+      text: "Each edge of the range is checked against the past year. If demand landed beyond it too often, the edge moves out. If it rarely did, the edge moves in. This is called conformal calibration.",
     },
     {
       title: "Turn it into an instruction",
@@ -25,17 +31,19 @@ export function Method({ study }: { study: Study }) {
   ];
   return (
     <section id="method">
-      <header>
-        <h2>How it works, and what it leaves out</h2>
-      </header>
-      <ol className="limits steps">
-        {steps.map((s) => (
-          <li key={s.title}>
-            <h3>{s.title}</h3>
-            <p>{s.text}</p>
-          </li>
-        ))}
-      </ol>
+      <Opening title="How it works, and what it leaves out" />
+      {shown && meta ? (
+        <Steps steps={steps} call={shown.call} meta={meta} day={newest.target_day} />
+      ) : (
+        <ol className="limits steps">
+          {steps.map((s) => (
+            <li key={s.title}>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
+            </li>
+          ))}
+        </ol>
+      )}
       <div className="panel" style={{ marginTop: "2.2rem" }}>
         <h3>Read these numbers with care</h3>
         <div className="limits" style={{ marginTop: "1rem" }}>
