@@ -14,7 +14,7 @@ env:
 jobs:
   forecast:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions: { contents: write, issues: write }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -33,6 +33,7 @@ jobs:
           tar -xzf bundle.tar.gz
         env: { GH_TOKEN: "${{ github.token }}" }
       - name: Issue tomorrow's forecast
+        timeout-minutes: 20
         run: |
           if compgen -G "record/*/$(TZ=America/New_York date -d tomorrow +%F).json" > /dev/null; then
             echo "Already issued."

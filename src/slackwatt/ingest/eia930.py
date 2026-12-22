@@ -37,7 +37,8 @@ def download(out: Path, names: Sequence[str], refresh: bool = False) -> list[Pat
     paths = []
     transport = httpx.HTTPTransport(retries=3)
     headers = {"User-Agent": USER_AGENT}
-    with httpx.Client(timeout=300, transport=transport, headers=headers) as client:
+    timeout = httpx.Timeout(300, connect=30)  # four tries to connect must not use up the job's time
+    with httpx.Client(timeout=timeout, transport=transport, headers=headers) as client:
         for name in names:
             path = out / f"EIA930_BALANCE_{name}.csv"
             if (refresh and name in names[-2:]) or not path.exists():

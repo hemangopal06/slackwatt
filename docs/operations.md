@@ -66,6 +66,9 @@ At 17:20 the job waits for late regions. If any input is late, or a source is do
 18:50 run, which goes ahead with at least 18 regions and leaves the late ones out. If that also fails, an issue titled "Daily
 forecast failed" is opened with a link to the run. A run started by hand waits too, unless you tick *last_chance*.
 
+The forecast step is stopped after 20 minutes; a normal run takes three. The limit is on the step, not only on the job, because
+GitHub cancels a job that runs over, and a canceled job skips the step that opens the issue.
+
 Each entry in the record names the regions it left out and says why:
 
 | Reason | Rule |

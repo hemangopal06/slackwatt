@@ -12,8 +12,6 @@ the open once the day is over.
 
 ![The live board: one row per grid, one cell per hour, colored where a flexible load would have to cut back](docs/img/board.png)
 
-![A tour of the site: opening a tight grid, sizing a data center until it breaks the record, switching to hindsight, checking the public record](docs/img/tour.gif)
-
 ## The problem
 
 Data centers wait years for a grid connection, because planners must be able to serve them in the single tightest
@@ -58,6 +56,10 @@ years only. The terms allow 8.8 hours over the limit a year and 0.5% of the ener
   and gave up 1.2% of its energy. That is over twice what the terms allow. The live loads are sized the same way.
 
 [results.md](docs/results.md) has every year, grid and variation, including the ones where operators do better.
+
+You can try it on the site: pick a grid, size a data center until it breaks the record, then switch to perfect hindsight.
+
+![A tour of the site: opening a tight grid, sizing a data center until it breaks the record, switching to hindsight, checking the public record](docs/img/tour.gif)
 
 ## How it works
 

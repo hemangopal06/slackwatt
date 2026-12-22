@@ -1,10 +1,9 @@
 """The daily run: fetch, forecast tomorrow, append to the ledger, score what has happened.
 
 Scheduled at 17:20 UTC. By then EIA has published demand through the end of yesterday (about
-15:45 UTC) and the 12Z weather run is in the archive. If either is missing the run fails
-loudly instead of issuing a forecast from stale inputs; a gap in the record is honest, a
-forecast that pretends to be fresh is not. Trouble in one region or one weather station costs
-that region at most, never the others.
+15:45 UTC) and the 12Z weather run is in the archive. The first run of the day waits for regions
+whose inputs are late. The second leaves them out, up to four of the 22. With more missing than
+that nothing is issued: a gap in the record is honest, a forecast that pretends to be fresh is not.
 """
 
 from __future__ import annotations
@@ -40,7 +39,7 @@ MIN_REGIONS = 18  # regions with usable demand needed before anything is issued
 MAX_MISSING = 3  # hours of yesterday that may not have arrived; they add 0.06 points of error
 MAX_REJECTED = 0.1  # share of a region's readings that may be missing or rejected over a week
 WEEK = 168
-WEATHER_SECONDS = 600  # an archive that hangs must not use up the job's 20 minutes
+WEATHER_SECONDS = 600  # an archive that hangs must not use up the job's time
 PUBLISHED = ("q05", "q50", "q95")
 
 
