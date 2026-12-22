@@ -117,29 +117,31 @@ def issue(
 ) -> None:
     """Forecast tomorrow and append it to the ledger.
 
-    Waits for every region unless --last-chance, which leaves late ones out. Regions whose recent
-    data are faulty are always left out. A run that should be tried again later exits with code 75.
+    Waits for late regions unless --last-chance, which leaves them out. Regions whose recent data
+    are faulty are always left out. A run that should be tried again later exits with code 75.
     """
+    import httpx
+
     from slackwatt import bundle as bundles
     from slackwatt import live
+    from slackwatt.ingest import SourceError
 
     # Days are counted on the Eastern clock, the first of the 22 to reach midnight, so a run at any
     # hour of the evening still forecasts a day that has not started anywhere.
     today = datetime.now(ZoneInfo("America/New_York")).date()
     day = today + timedelta(1)
     model, terms, history, ident = bundles.load(bundle)
-    demand = live.fetch_demand(raw_dir() / "eia930", today)
-    weather = live.fetch_weather(today)
-    try:
-        need = live.MIN_REGIONS if last_chance else len(REGIONS)
-        left_out = live.check_inputs(demand, weather, today, need)
-    except live.StaleInputsError as e:
-        print(f"StaleInputsError: {e}")
-        raise typer.Exit(1 if last_chance else 75) from e
     past = live.raw_from_ledger(list(ledger.entries(record)))
     seen = pl.concat([history, past.select(history.columns)]) if past.height else history
-    fc = live.forecast(model, demand, weather, seen, day)
-    fc = fc.filter(~pl.col("ba").is_in(list(left_out)))
+    try:
+        demand = live.fetch_demand(raw_dir() / "eia930", today)
+        weather = live.fetch_weather(today)
+        need = live.MIN_REGIONS if last_chance else len(REGIONS)
+        left_out = live.check_inputs(demand, weather, today, need)
+        fc, left_out = live.keep_ready(live.forecast(model, demand, weather, seen, day), left_out)
+    except (SourceError, httpx.HTTPError) as e:
+        print(f"{type(e).__name__}: {e}")
+        raise typer.Exit(1 if last_chance else 75) from e
     body = live.entry(fc, terms, day, datetime.now(UTC), ident, left_out)
     ledger.verify(record)
     if dry_run:

@@ -108,14 +108,22 @@ def live(out: Path, record: Path, demand: pl.DataFrame) -> None:
 
     fair = s.filter(pl.col("operator_forecast").is_between(0.3 * pl.col("q50"), 3 * pl.col("q50")))
     days = (
-        fair.group_by("target_day")
+        fair.group_by("target_day", "ba")
         .agg(
-            pl.col("ba").n_unique().alias("regions"),
             _ape("q50").alias("mape"),
             _ape("operator_forecast").alias("operator_mape"),
-            (100 * pl.col("demand").is_between("q05", "q95").mean()).alias("cover90"),
+            pl.col("demand").is_between("q05", "q95").sum().alias("inside"),
             pl.len().alias("hours"),
             pl.col("over_limit").sum().alias("hours_over"),
+        )
+        .group_by("target_day")
+        .agg(
+            pl.len().alias("regions"),
+            # The median grid, as in the study. One operator publishes forecasts that are off by
+            # 23%, and in a mean that one grid would make all of them look bad.
+            pl.col("mape", "operator_mape").median(),
+            (100 * pl.col("inside").sum() / pl.col("hours").sum()).alias("cover90"),
+            pl.col("hours", "hours_over").sum(),
         )
         .sort("target_day", descending=True)
         .rename({"target_day": "day"})

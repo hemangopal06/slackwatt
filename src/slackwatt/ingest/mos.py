@@ -18,6 +18,7 @@ import httpx
 import polars as pl
 
 from slackwatt.config import USER_AGENT
+from slackwatt.ingest import SourceError
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +60,9 @@ def parse(text: str) -> pl.DataFrame:
     )
 
 
-def fetch(client: httpx.Client, station: str, start: datetime, end: datetime) -> pl.DataFrame:
+def fetch(
+    client: httpx.Client, station: str, start: datetime, end: datetime, attempts: int = 6
+) -> pl.DataFrame:
     """Fetch GFS MOS for one station over [start, end], paced, and backing off when asked to."""
     params = {
         "station": station,
@@ -68,7 +71,7 @@ def fetch(client: httpx.Client, station: str, start: datetime, end: datetime) ->
         "ets": end.strftime("%Y-%m-%dT%H:%MZ"),
         "format": "csv",
     }
-    for attempt in range(6):
+    for attempt in range(attempts):
         time.sleep(PAUSE)
         try:
             r = client.get(URL, params=params)
@@ -78,7 +81,7 @@ def fetch(client: httpx.Client, station: str, start: datetime, end: datetime) ->
         except httpx.TransportError as e:
             log.warning("MOS %s %s: %s", station, start.date(), e)
         time.sleep(5 * 2**attempt)
-    raise RuntimeError(f"MOS download failed for {station} from {start.date()}")
+    raise SourceError(f"MOS download failed for {station} from {start.date()}")
 
 
 def backfill(out: Path, stations: Iterable[str], years: Iterable[int]) -> None:

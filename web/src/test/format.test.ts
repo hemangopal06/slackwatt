@@ -16,6 +16,17 @@ it("puts hours on the region's own calendar day, in summer and winter", () => {
   ]);
 });
 
+it("gives the days when clocks change 23 and 25 hours", () => {
+  const count = (from: string, to: string) => {
+    const hours = Array.from({ length: hour(to) - hour(from) }, (_, i) => hour(from) + i);
+    const n = new Map<number, number>();
+    for (const d of localDays(hours, "America/New_York")) n.set(d, (n.get(d) ?? 0) + 1);
+    return [...n.values()];
+  };
+  expect(count("2026-03-07T05:00Z", "2026-03-10T04:00Z")).toEqual([24, 23, 24]);
+  expect(count("2026-10-31T04:00Z", "2026-11-03T05:00Z")).toEqual([24, 25, 24]);
+});
+
 it("reads the local hour across a clock change", () => {
   const at = (iso: string) => localHour(Date.parse(iso) / 1000, "America/New_York");
   expect([at("2025-11-02T04:00Z"), at("2025-11-02T05:00Z"), at("2025-11-02T06:00Z")]).toEqual([0, 1, 1]);

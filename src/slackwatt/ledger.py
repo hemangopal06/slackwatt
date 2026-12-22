@@ -1,9 +1,10 @@
 """A public record of forecasts, in which an edit shows.
 
 Each issued forecast is one JSON file holding the hash of the file before it, so changing one
-past forecast breaks every later link. Someone who controls the record could still rebuild the
-whole chain, so anyone relying on it should keep a copy of a recent hash. When a forecast was
-made is shown by the public commit that added it, on a branch that refuses force pushes.
+past forecast breaks every later link. The chain alone cannot show that the newest entry was
+changed or removed, or that everything was rebuilt. The public commits can, and they show when
+each forecast was made, because their branch refuses force pushes. The owner could lift that, so
+anyone relying on the record should keep a copy of a recent hash.
 
 Entries store what was issued and never outcomes, because outcomes get revised by EIA and are
 joined on afterwards.

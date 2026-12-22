@@ -71,7 +71,7 @@ after the fact. The second measure fixes the load on earlier years and counts wh
 | Decision | Why | Given up |
 | --- | --- | --- |
 | Polars and Parquet, no database server | 1.7 million rows fit in memory, and a rebuild takes seconds | Concurrent writes, which nothing here needs |
-| A git branch as the ledger | Public, free, timestamped by a third party, and anyone can clone it | An owner can still rewrite it. The hash chain makes that visible, not impossible |
+| A git branch as the ledger | Public, free, timestamped by a third party, and anyone can clone it | An owner can still rewrite it. The hash chain and the git history make that visible to anyone who kept a copy, not impossible |
 | Model bundle as a release asset, pinned by SHA-256 | Large binaries stay out of git, and a swapped file is refused | A manual step to release a new model |
 | Static site, solver in the browser | No server to run, secure or pay for, and the simulator answers instantly | The solver exists twice. Shared test cases keep the two equal |
 | GitHub Actions as the scheduler | No account or secret beyond the repository | Scheduled runs can start late, so there is a second run at 18:50 |

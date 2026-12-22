@@ -4,6 +4,8 @@ on:
     - cron: "20 17 * * *" # after EIA's morning file and the 12Z weather run
     - cron: "50 18 * * *" # last chance: leaves out late regions; does nothing if the first worked
   workflow_dispatch:
+    inputs:
+      last_chance: { type: boolean, description: Go ahead without the regions whose data are late }
 concurrency: { group: daily, cancel-in-progress: false }
 permissions: { contents: read }
 env:
@@ -17,7 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { ref: record, path: record }
+        with: { ref: record, path: record, fetch-depth: 0 }
+      - name: Check that no past forecast was changed or removed
+        run: |
+          changed=$(git -C record log --diff-filter=DMRT --name-status --format=%h -- '2*')
+          if [ -n "$changed" ]; then echo "$changed"; exit 1; fi
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --frozen --no-dev --extra model
       - name: Fetch the model bundle
@@ -30,14 +36,14 @@ jobs:
         run: |
           if compgen -G "record/*/$(TZ=America/New_York date -d tomorrow +%F).json" > /dev/null; then
             echo "Already issued."
-          elif [ "$FIRST_RUN" = true ]; then
-            code=0; uv run --no-sync slackwatt issue || code=$?
-            if [ $code = 75 ]; then echo "::notice::Inputs are late; trying again at 18:50 UTC."
-            else exit $code; fi
-          else
+          elif [ "$LAST_CHANCE" = true ]; then
             uv run --no-sync slackwatt issue --last-chance
+          else
+            code=0; uv run --no-sync slackwatt issue || code=$?
+            if [ $code = 75 ]; then echo "::notice::Inputs are late, so nothing was issued. The 18:50 UTC run, or a manual one with last_chance, goes ahead without them."
+            else exit $code; fi
           fi
-        env: { FIRST_RUN: "${{ github.event.schedule == '20 17 * * *' }}" }
+        env: { LAST_CHANCE: "${{ github.event.schedule == '50 18 * * *' || inputs.last_chance }}" }
       - name: Publish it to the record
         working-directory: record
         run: |

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -12,6 +12,7 @@ import httpx
 import polars as pl
 
 from slackwatt.config import USER_AGENT
+from slackwatt.ingest import SourceError
 from slackwatt.regions import REGIONS
 
 log = logging.getLogger(__name__)
@@ -26,8 +27,12 @@ def periods(first: date, last: date) -> list[str]:
     return [f"{y}_{'Jan_Jun' if h == 1 else 'Jul_Dec'}" for y, h in halves if lo <= (y, h) <= hi]
 
 
-def download(out: Path, names: Iterable[str], refresh: bool = False) -> list[Path]:
-    """Download half-year files. `refresh` re-downloads ones that already exist."""
+def download(out: Path, names: Sequence[str], refresh: bool = False) -> list[Path]:
+    """Download half-year files, given oldest first, and return those that exist.
+
+    `refresh` downloads the last two again even if they are here: the older of them may have been
+    saved before it was complete. The newest may not exist in the first days of January and July.
+    """
     out.mkdir(parents=True, exist_ok=True)
     paths = []
     transport = httpx.HTTPTransport(retries=3)
@@ -35,12 +40,19 @@ def download(out: Path, names: Iterable[str], refresh: bool = False) -> list[Pat
     with httpx.Client(timeout=300, transport=transport, headers=headers) as client:
         for name in names:
             path = out / f"EIA930_BALANCE_{name}.csv"
-            if refresh or not path.exists():
+            if (refresh and name in names[-2:]) or not path.exists():
                 tmp = path.with_suffix(".tmp")
-                with client.stream("GET", URL.format(name)) as r, tmp.open("wb") as f:
+                with client.stream("GET", URL.format(name)) as r:
                     r.raise_for_status()
-                    for chunk in r.iter_bytes(1 << 20):
-                        f.write(chunk)
+                    # For a file it does not have, EIA sends a web page with status 200.
+                    if "html" in r.headers.get("content-type", ""):
+                        if name != names[-1]:
+                            raise SourceError(f"EIA sent a web page instead of {name}")
+                        log.warning("EIA has not started %s yet", name)
+                        continue
+                    with tmp.open("wb") as f:
+                        for chunk in r.iter_bytes(1 << 20):
+                            f.write(chunk)
                 tmp.replace(path)
                 log.info("EIA %s: %.0f MB", name, path.stat().st_size / 1e6)
             paths.append(path)

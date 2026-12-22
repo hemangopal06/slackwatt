@@ -3,18 +3,21 @@
 Scheduled at 17:20 UTC. By then EIA has published demand through the end of yesterday (about
 15:45 UTC) and the 12Z weather run is in the archive. If either is missing the run fails
 loudly instead of issuing a forecast from stale inputs; a gap in the record is honest, a
-forecast that pretends to be fresh is not.
+forecast that pretends to be fresh is not. Trouble in one region or one weather station costs
+that region at most, never the others.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import time as clock
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import numpy as np
@@ -26,20 +29,22 @@ from slackwatt.calibrate import calibrate, history_needed
 from slackwatt.clean import clean_demand
 from slackwatt.config import USER_AGENT
 from slackwatt.features import build, weather_paths
-from slackwatt.ingest import eia930, mos
+from slackwatt.ingest import SourceError, eia930, mos
 from slackwatt.models import Forecaster
 from slackwatt.regions import REGIONS, STATIONS
 
 log = logging.getLogger(__name__)
 
-MIN_STATIONS = 0.9  # share of stations whose 12Z run must have arrived
+MIN_WEATHER = 0.5  # share of a region's stations, by weight, whose 12Z run must have arrived
 MIN_REGIONS = 18  # regions with usable demand needed before anything is issued
+MAX_MISSING = 3  # hours of yesterday that may not have arrived; they add 0.06 points of error
 MAX_REJECTED = 0.1  # share of a region's readings that may be missing or rejected over a week
 WEEK = 168
+WEATHER_SECONDS = 600  # an archive that hangs must not use up the job's 20 minutes
 PUBLISHED = ("q05", "q50", "q95")
 
 
-class StaleInputsError(RuntimeError):
+class StaleInputsError(SourceError):
     """An input the forecast depends on has not been published yet."""
 
 
@@ -62,48 +67,101 @@ def load_terms(path: Path) -> dict[str, Terms]:
 
 
 def fetch_demand(raw: Path, today: date) -> pl.DataFrame:
-    """Cleaned demand covering the calibration window. Closed half-years are not re-fetched."""
+    """Cleaned demand covering the calibration window."""
     first = today - history_needed() - timedelta(days=40)
-    names = eia930.periods(first, today)
-    eia930.download(raw, names[:-1])
-    eia930.download(raw, names[-1:], refresh=True)
-    return clean_demand(eia930.read(raw / f"EIA930_BALANCE_{n}.csv" for n in names))
+    files = eia930.download(raw, eia930.periods(first, today), refresh=True)
+    return clean_demand(eia930.read(files))
 
 
 def fetch_weather(today: date, days: int = 11) -> pl.DataFrame:
+    """What the stations that answer in time have to say. `check_inputs` decides if it is enough."""
     end = datetime.combine(today, time(12))
+    parts = [pl.DataFrame(schema=mos.SCHEMA)]
+    stop = clock.monotonic() + WEATHER_SECONDS
     with httpx.Client(timeout=60, headers={"User-Agent": USER_AGENT}) as client:
-        parts = [mos.fetch(client, s, end - timedelta(days=days), end) for s in STATIONS]
+        for s in STATIONS:
+            if clock.monotonic() > stop:
+                log.warning("weather archive too slow: stopped before %s", s)
+                break
+            try:
+                parts.append(mos.fetch(client, s, end - timedelta(days=days), end, attempts=3))
+            except SourceError as e:
+                log.warning("%s", e)
     return pl.concat(parts)
 
 
 def check_inputs(
     demand: pl.DataFrame, weather: pl.DataFrame, today: date, at_least: int = MIN_REGIONS
 ) -> dict[str, str]:
-    """Regions to leave out today: "late" if yesterday has not arrived, "faulty" if cleaning had to
-    reject much of the past week. Raises when too little is left to issue anything.
+    """Regions to leave out today, and why. Raises when too little is left to issue anything.
 
-    `at_least` counts regions that have arrived, so the first run of the day can wait for late
-    ones. It does not wait for faulty ones, which can stay that way for weeks.
+    "late": part of yesterday's demand, or most of the region's weather, has not arrived.
+    "faulty": much of the past week was never reported, or was rejected by cleaning.
+
+    `at_least` counts regions that are not late, so the first run of the day can wait for them. It
+    does not wait for faulty ones, which can stay that way for weeks.
     """
     run = datetime.combine(today, time(12))
-    have = weather.filter(pl.col("run") == run)["station"].n_unique()
-    if have < MIN_STATIONS * len(STATIONS):
-        raise StaleInputsError(f"12Z weather run: {have} of {len(STATIONS)} stations")
-    known = demand.filter(pl.col("demand").is_not_null())
-    # Yesterday ends between 04Z and 08Z today, so this tolerates a few late hours.
-    fresh = known.filter(pl.col("valid") >= run - timedelta(hours=16))["ba"].unique()
-    late = sorted(set(REGIONS) - set(fresh))
+    have = set(weather.filter(pl.col("run") == run)["station"])
+    dark = {
+        c
+        for c, r in REGIONS.items()
+        if sum(r.stations[s] for s in have & {*r.stations}) < MIN_WEATHER
+    }
+    # Yesterday ends at a different hour in every time zone. Age 1 is its last hour, 24 its first.
+    ends = [
+        datetime.combine(today, time(0), ZoneInfo(r.tz)).astimezone(UTC).replace(tzinfo=None)
+        for r in REGIONS.values()
+    ]
+    age = (pl.col("end") - pl.col("valid")).dt.total_hours()
+    # Not `demand`, which also holds the short gaps that cleaning filled in.
+    good = pl.col("demand_flag") == "ok"
+    counts = (
+        pl.DataFrame({"ba": list(REGIONS), "end": ends})
+        .join(demand, on="ba", how="left")
+        .group_by("ba")
+        .agg(
+            (pl.col("demand_raw").is_not_null() & age.is_between(1, 24)).sum().alias("yesterday"),
+            (good & age.is_between(1, WEEK)).sum().alias("week"),
+            (good & age.is_between(25, 24 + WEEK)).sum().alias("before"),
+        )
+    )
+    hours = {row["ba"]: row for row in counts.iter_rows(named=True)}
+    enough = (1 - MAX_REJECTED) * WEEK
+    left_out = {}
+    for code in REGIONS:
+        n = hours[code]
+        missing = n["yesterday"] < 24 - MAX_MISSING
+        # A feed that was already bad before yesterday is not worth waiting for.
+        if n["week"] < enough and (not missing or n["before"] < enough):
+            left_out[code] = "faulty"
+        elif missing or code in dark:
+            left_out[code] = "late"
+    late = [c for c, why in left_out.items() if why == "late"]
     if len(REGIONS) - len(late) < at_least:
-        raise StaleInputsError(f"demand: not up to date for {', '.join(late)}")
-    # When cleaning rejects many readings, the ones it kept are suspect as well.
-    end = run - timedelta(hours=8)
-    week = known.filter(pl.col("valid").is_between(end - timedelta(hours=WEEK), end, closed="left"))
-    kept = dict(week.group_by("ba").len().iter_rows())
-    faulty = [c for c in REGIONS if c not in late and kept.get(c, 0) < (1 - MAX_REJECTED) * WEEK]
-    if len(REGIONS) - len(late) - len(faulty) < MIN_REGIONS:
-        raise StaleInputsError(f"demand: late or faulty for {', '.join([*late, *faulty])}")
-    return dict.fromkeys(late, "late") | dict.fromkeys(faulty, "faulty")
+        parts = {"weather": [c for c in late if c in dark], "demand": {*late} - dark}
+        said = [f"{what} for {', '.join(sorted(codes))}" for what, codes in parts.items() if codes]
+        raise StaleInputsError(f"late: {'; '.join(said)}")
+    _enough_regions(left_out)
+    return left_out
+
+
+def _enough_regions(left_out: dict[str, str]) -> None:
+    if len(REGIONS) - len(left_out) < MIN_REGIONS:
+        why = ", ".join(f"{c} ({w})" for c, w in left_out.items())
+        raise StaleInputsError(f"too few regions: without {why}")
+
+
+def keep_ready(fc: pl.DataFrame, left_out: dict[str, str]) -> tuple[pl.DataFrame, dict[str, str]]:
+    """The regions that can be published, and why the others cannot.
+
+    A region that returns after most of a year has too little recent history to calibrate. It has to
+    wait for the next model bundle, and must not hold up the rest until then.
+    """
+    ready = set(fc.filter("calibrated")["ba"])
+    out = left_out | {c: "uncalibrated" for c in REGIONS if c not in ready and c not in left_out}
+    _enough_regions(out)
+    return fc.filter(~pl.col("ba").is_in(list(out))), out
 
 
 def raw_from_ledger(entries: Sequence[ledger.Entry]) -> pl.DataFrame:

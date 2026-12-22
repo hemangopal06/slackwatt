@@ -24,7 +24,8 @@ def make_demand(start: datetime, end: datetime, seed: int = 0) -> pl.DataFrame:
                 pl.lit(ba).alias("ba")
             )
         )
-    return pl.concat(frames).select("ba", "valid", "demand", "operator_forecast")
+    cleaning = pl.col("demand").alias("demand_raw"), pl.lit("ok").alias("demand_flag")
+    return pl.concat(frames).select("ba", "valid", "demand", "operator_forecast", *cleaning)
 
 
 def make_mos(start: datetime, end: datetime, seed: int = 1) -> pl.DataFrame:

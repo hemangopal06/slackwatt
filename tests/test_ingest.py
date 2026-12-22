@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from slackwatt.ingest import eia930, mos
+from slackwatt.ingest import SourceError, eia930, mos
 
 MOS = """station,model,runtime,ftime,n_x,tmp,dpt,cld,wdr,wsp
 KMSP,GFS,2026-12-20 12:00:00,2026-12-20 18:00:00,,21,14,OV,180,9
@@ -69,3 +69,30 @@ def test_half_year_files() -> None:
     got = eia930.periods(date(2025, 11, 1), date(2026, 7, 1))
     assert got == ["2025_Jul_Dec", "2026_Jan_Jun", "2026_Jul_Dec"]
     assert eia930.periods(date(2026, 6, 30), date(2026, 6, 30)) == ["2026_Jan_Jun"]
+
+
+def test_a_half_year_that_eia_has_not_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EIA answers a request for a missing file with a web page and status 200."""
+    missing, asked = {"2027_Jan_Jun"}, []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        name = request.url.path.split("BALANCE_")[1].removesuffix(".csv")
+        asked.append(name)
+        if name in missing:
+            return httpx.Response(200, html="<!doctype html>")
+        return httpx.Response(200, content=b"new", headers={"content-type": "text/csv"})
+
+    monkeypatch.setattr(httpx, "HTTPTransport", lambda **_: httpx.MockTransport(answer))
+    names = eia930.periods(date(2025, 11, 20), date(2027, 1, 1))
+    for n in names[:-1]:
+        (tmp_path / f"EIA930_BALANCE_{n}.csv").write_text("old")
+    got = eia930.download(tmp_path, names, refresh=True)
+    # December's file may have been saved before December was over, so it is fetched again.
+    assert asked == ["2026_Jul_Dec", "2027_Jan_Jun"]
+    assert [p.read_text() for p in got] == ["old", "old", "new"]
+
+    missing.add("2026_Jul_Dec")
+    with pytest.raises(SourceError, match="2026_Jul_Dec"):
+        eia930.download(tmp_path, names, refresh=True)

@@ -40,4 +40,5 @@ jobs:
         with: { ref: record, path: record, persist-credentials: false }
       - run: cp -r record web/public/data/ledger
       - run: docker compose up --build --wait
-      - run: curl --fail --silent localhost:8000/v1/outlook/MISO | head -c 400
+      - run: curl --fail --silent --show-error --output outlook.json localhost:8000/v1/outlook/MISO
+      - run: head -c 400 outlook.json

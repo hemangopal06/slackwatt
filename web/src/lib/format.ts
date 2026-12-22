@@ -13,25 +13,27 @@ export const clock = (epoch: number, tz: string) =>
     .toLowerCase()
     .replace(/\s/, " ");
 
-/** Hour of the day, 0 to 23, in the region's own time. */
-export const localHour = (epoch: number, tz: string) =>
-  Number(
-    new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(
-      epoch * 1000,
-    ),
-  );
+const hourIn = (tz: string) =>
+  new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz });
 
-/** Local calendar day of each hour, counted from 1970. Offsets are looked up once per UTC day. */
+/** Hour of the day, 0 to 23, in the region's own time. */
+export const localHour = (epoch: number, tz: string) => Number(hourIn(tz).format(epoch * 1000));
+
+/** Local calendar day of each hour, counted from 1970. */
 export function localDays(hours: ArrayLike<number>, tz: string): Int32Array {
-  const offsets = new Map<number, number>();
+  const format = hourIn(tz);
+  const offset = (h: number) => ((Number(format.format(h * 3600000)) - (h % 24) + 36) % 24) - 12;
+  let day = Number.NaN;
+  let first = 0;
+  let last = 0;
   return Int32Array.from(hours, (h) => {
-    const day = Math.floor(h / 24);
-    let offset = offsets.get(day);
-    if (offset === undefined) {
-      offset = localHour((day * 24 + 18) * 3600, tz) - 18;
-      offsets.set(day, offset);
+    // One lookup serves a whole UTC day, except on the two days a year when the clocks change.
+    if (Math.floor(h / 24) !== day) {
+      day = Math.floor(h / 24);
+      first = offset(day * 24);
+      last = offset(day * 24 + 23);
     }
-    return Math.floor((h + offset) / 24);
+    return Math.floor((h + (first === last ? first : offset(h))) / 24);
   });
 }
 

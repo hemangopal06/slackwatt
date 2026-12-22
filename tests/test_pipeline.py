@@ -6,17 +6,20 @@ import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import numpy as np
 import polars as pl
 import pytest
+from typer.testing import CliRunner
 
-from slackwatt import bundle, export, ledger, live
+from slackwatt import bundle, cli, export, ledger, live
 from slackwatt.backtest import QCOLS, to_frame
 from slackwatt.calibrate import MIN_DAYS
 from slackwatt.features import build, weather_paths
+from slackwatt.ingest import SourceError, mos
 from slackwatt.models import Boosted, Vanilla, usable
 from slackwatt.neural import Neural
-from slackwatt.regions import REGIONS
+from slackwatt.regions import REGIONS, STATIONS
 from tests.conftest import make_demand, make_mos
 
 DAY = date(2024, 11, 10)
@@ -79,6 +82,12 @@ def test_the_whole_live_path(packed: tuple[Path, str], tmp_path: Path) -> None:
 
     assert not (out / "ledger/.git").exists()
 
+    # One operator that publishes nonsense must not make the others look bad.
+    wild = pl.when(pl.col("ba") == "FPC").then(1.8).otherwise(1.01) * pl.col("demand")
+    export.live(out, record, demand.with_columns(wild.alias("operator_forecast")))
+    page = json.loads((out / "live.json").read_text())
+    assert page["scores"][0]["operator_mape"] == pytest.approx(1.0, abs=0.01)
+
     # Before anything has happened there is nothing to score, and the page must still build.
     export.live(out, record, known)
     page = json.loads((out / "live.json").read_text())
@@ -123,7 +132,7 @@ def test_draw_respects_limit_and_load() -> None:
 
 @pytest.fixture
 def inputs() -> tuple[pl.DataFrame, pl.DataFrame]:
-    demand = make_demand(datetime(2024, 11, 1), datetime(2024, 11, 9, 5))
+    demand = make_demand(datetime(2024, 11, 1), datetime(2024, 11, 9, 8))  # yesterday, everywhere
     return demand, make_mos(datetime(2024, 11, 5), datetime(2024, 11, 10))
 
 
@@ -149,15 +158,16 @@ def test_a_faulty_feed_is_left_out_without_waiting(
         end = datetime(2024, 11, 6)
         gap = pl.col("ba").is_in(codes) & (pl.col("valid") < end)
         gap &= pl.col("valid") >= end - timedelta(hours=hours)
-        value = pl.when(gap).then(None).otherwise(pl.col("demand"))
-        return demand.with_columns(value.alias("demand"))
+        # Cleaning fills short gaps, so `demand` alone would look complete.
+        flag = pl.when(gap).then(pl.lit("spike")).otherwise("demand_flag")
+        return demand.with_columns(flag.alias("demand_flag"))
 
     today = date(2024, 11, 9)
     # A tenth of a week is 16.8 hours.
     assert live.check_inputs(rejected(16, "SRP"), weather, today, len(REGIONS)) == {}
     left = live.check_inputs(rejected(17, "SRP"), weather, today, len(REGIONS))
     assert left == {"SRP": "faulty"}
-    with pytest.raises(live.StaleInputsError, match=r"faulty for .*AZPS"):
+    with pytest.raises(live.StaleInputsError, match=r"AZPS \(faulty\)"):
         live.check_inputs(rejected(17, *sorted(REGIONS)[:5]), weather, today)
 
 
@@ -168,6 +178,88 @@ def test_stale_inputs_stop_the_run(inputs: tuple[pl.DataFrame, pl.DataFrame]) ->
     old = demand.filter(pl.col("valid") < datetime(2024, 11, 8))
     with pytest.raises(live.StaleInputsError, match="demand"):
         live.check_inputs(old, weather, date(2024, 11, 9))
+
+
+def test_yesterday_ends_when_the_region_says_so(inputs: tuple[pl.DataFrame, pl.DataFrame]) -> None:
+    """California's yesterday ends at 08Z. The East's data can be complete while its own is not."""
+    demand, weather = inputs
+    today = date(2024, 11, 9)
+
+    def without_last(hours: int) -> pl.DataFrame:
+        end = datetime(2024, 11, 9, 8) - timedelta(hours=hours)
+        return demand.filter((pl.col("ba") != "CISO") | (pl.col("valid") < end))
+
+    assert live.check_inputs(without_last(3), weather, today) == {}
+    assert live.check_inputs(without_last(4), weather, today) == {"CISO": "late"}
+
+
+def test_a_long_silent_region_is_not_waited_for(
+    inputs: tuple[pl.DataFrame, pl.DataFrame],
+) -> None:
+    demand, weather = inputs
+    gone = (pl.col("ba") == "SC") & (pl.col("valid") > datetime(2024, 11, 5))
+    left = live.check_inputs(demand.filter(~gone), weather, date(2024, 11, 9), len(REGIONS))
+    assert left == {"SC": "faulty"}
+
+
+def test_a_silent_station_costs_at_most_its_own_region(
+    inputs: tuple[pl.DataFrame, pl.DataFrame], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    demand, weather = inputs
+    today = date(2024, 11, 9)
+    alone, one_of_many = (next(iter(REGIONS[c].stations)) for c in ("PSCO", "PJM"))
+    silent = {alone, one_of_many}
+
+    def fetch(_: object, station: str, *args: object, **kw: object) -> pl.DataFrame:
+        if station in silent:
+            raise SourceError(station)
+        return weather.filter(pl.col("station") == station)
+
+    monkeypatch.setattr(mos, "fetch", fetch)
+    got = live.fetch_weather(today)
+    assert set(STATIONS) - set(got["station"]) == silent
+    assert live.check_inputs(demand, got, today) == {"PSCO": "late"}
+
+    # Seven silent stations are an eighth of them all, yet every region still has enough.
+    silent = {
+        list(REGIONS[c].stations)[-1] for c in ("PJM", "MISO", "ERCO", "SWPP", "CISO", "BPAT")
+    }
+    silent.add(list(REGIONS["PJM"].stations)[-2])
+    assert len(silent) == 7
+    assert live.check_inputs(demand, live.fetch_weather(today), today, len(REGIONS)) == {}
+
+    # An archive that hangs is given up on, and then nothing is issued.
+    ticks = iter(range(0, 100_000, 200))
+    monkeypatch.setattr(live.clock, "monotonic", lambda: next(ticks))
+    few = live.fetch_weather(today)
+    assert few["station"].n_unique() < 5
+    with pytest.raises(live.StaleInputsError, match="weather"):
+        live.check_inputs(demand, few, today)
+
+
+def test_a_region_back_after_a_year_waits_for_the_next_bundle() -> None:
+    fc = pl.DataFrame({"ba": list(REGIONS)}).with_columns(calibrated=pl.col("ba") != "SRP")
+    kept, left = live.keep_ready(fc, {"SC": "faulty"})
+    assert left == {"SC": "faulty", "SRP": "uncalibrated"}
+    assert set(kept["ba"]) == set(REGIONS) - set(left)
+    with pytest.raises(live.StaleInputsError, match="uncalibrated"):
+        live.keep_ready(fc.with_columns(calibrated=pl.lit(False)), {})
+
+
+@pytest.mark.parametrize(("option", "code"), [([], 75), (["--last-chance"], 1)])
+@pytest.mark.parametrize("error", [httpx.ConnectError("down"), SourceError("a web page")])
+def test_a_source_that_is_down_is_tried_again(
+    option: list[str], code: int, error: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*_: object) -> pl.DataFrame:
+        raise error
+
+    monkeypatch.setattr(bundle, "load", lambda _: (None, {}, pl.DataFrame(), "id"))
+    monkeypatch.setattr(live, "fetch_demand", down)
+    r = CliRunner().invoke(cli.app, ["issue", "--record", str(tmp_path), *option])
+    assert r.exit_code == code
+    assert str(error) in r.output
+    assert not list(tmp_path.iterdir())
 
 
 def test_vanilla_learns_temperature() -> None:

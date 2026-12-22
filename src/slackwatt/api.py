@@ -31,6 +31,11 @@ LATENCY = Histogram("slackwatt_request_seconds", "Request latency", ["route"])
 FORECAST_AGE = Gauge("slackwatt_forecast_age_seconds", "Time since the latest forecast was issued")
 
 HOURS_A_YEAR = 8766
+LEFT_OUT = {
+    "late": "its data had not arrived",
+    "faulty": "its demand data is faulty",
+    "uncalibrated": "it has too little recent history",
+}
 
 
 def site_dir() -> Path:
@@ -154,8 +159,8 @@ def outlook(
     """Tomorrow's instruction. With `site_mw`, one site's equal share of the regional pool."""
     code, e = _region(region), _latest()
     if code not in e["regions"]:
-        why = e["left_out"].get(code, "missing")
-        raise HTTPException(404, f"{code} was left out of this forecast: its demand data is {why}")
+        why = LEFT_OUT.get(e["left_out"].get(code, ""), "no reason was recorded")
+        raise HTTPException(404, f"{code} was left out of this forecast: {why}")
     r = e["regions"][code]
     if r["hours"][-1] + 3600 <= _now().timestamp():
         # Acting on an expired instruction is worse than knowing there is none.

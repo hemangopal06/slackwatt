@@ -2,6 +2,7 @@ import { useState } from "react";
 import { getJson, type Live } from "../lib/data";
 import { num, shortDate } from "../lib/format";
 import { type Entry, firstBroken } from "../lib/ledger";
+import { REPO } from "../lib/repo";
 import { Console } from "./Console";
 import { Scroll } from "./Scroll";
 
@@ -47,7 +48,8 @@ export function TrackRecord({ live }: { live: Live }) {
         <h2>The public track record</h2>
         <p>
           Every forecast is committed to GitHub before the day it describes. Each one carries the fingerprint
-          of the one before, so changing one later would show.
+          of the one before, so changing an older one breaks the chain. A change to the newest shows in{" "}
+          <a href={`${REPO}/commits/record`}>GitHub's history</a>.
         </p>
       </header>
       <div className="two">
@@ -65,7 +67,7 @@ export function TrackRecord({ live }: { live: Live }) {
           <h3>Scored so far</h3>
           {s.length > 0 && (
             <p className="soft" style={{ marginBlock: "0.3rem 0.6rem" }}>
-              Average error, and how often demand fell inside the 5–95% range. The target is 90%.
+              Error on the median grid, and how often demand fell inside the 5–95% range. The target is 90%.
             </p>
           )}
           {s.length === 0 ? (

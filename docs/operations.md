@@ -62,18 +62,27 @@ switch is visible in the record.
 
 ## When something goes wrong
 
-At 17:20 the job waits for all 22 regions. If any input is late it stops quietly and leaves it to the 18:50 run, which
-goes ahead with at least 18 regions and leaves the late ones out. If that also fails, an issue titled "Daily forecast
-failed" is opened with a link to the run.
+At 17:20 the job waits for late regions. If any input is late, or a source is down, it stops quietly and leaves it to the
+18:50 run, which goes ahead with at least 18 regions and leaves the late ones out. If that also fails, an issue titled "Daily
+forecast failed" is opened with a link to the run. A run started by hand waits too, unless you tick *last_chance*.
 
-A region is also left out, without waiting, when more than a tenth of its readings over the past week are missing or were
-rejected by the cleaning rules. On 2021 to 2026 that would have dropped 0.55% of region-days, whose error averaged 7.1%
-against 3.0% for the rest. Each entry in the record names the regions it left out and says why.
+Each entry in the record names the regions it left out and says why:
+
+| Reason | Rule |
+| --- | --- |
+| `late` | More than three hours of its own yesterday have not arrived, or fewer than half of its weather stations, by weight, have this morning's run |
+| `faulty` | More than a tenth of the past week's readings are missing or were rejected by the cleaning rules. Nobody waits for these. On 2021 to 2026 the rule would have dropped 0.57% of region-days, whose error averaged 8.0% against 3.0% for the rest |
+| `uncalibrated` | Fewer than 60 usable days in the past year, after a very long gap. It returns with the next model bundle |
+
+Three missing hours are tolerated because they cost little. In a trial on nine days of 2026, they raised the average error from
+3.10% to 3.16%, and eleven raised it to 3.54%.
 
 | Message | Meaning | What to do |
 | --- | --- | --- |
-| `StaleInputsError: 12Z weather run` | The archive has not received this morning's run | Nothing. If it repeats, check the [archive](https://mesonet.agron.iastate.edu/mos/) |
-| `StaleInputsError: demand` | EIA's data are late, or faulty, for more than four regions | Nothing. If it lasts days, check EIA's [grid monitor](https://www.eia.gov/electricity/gridmonitor/) |
+| `StaleInputsError: late` | Demand or weather has not arrived for the regions named | Nothing. If it lasts days, check EIA's [grid monitor](https://www.eia.gov/electricity/gridmonitor/) or the [weather archive](https://mesonet.agron.iastate.edu/mos/) |
+| `StaleInputsError: too few regions` | More than four regions would be left out | The same |
+| `EIA has not started 2027_Jan_Jun yet` | It is early January or July, and the old file still holds all that is needed for a day or so | Nothing. If the new file stays missing, regions become `late` |
+| The `site` job fails | Usually EIA could not be reached a second time | Run `site.yml` by hand. Until then the website keeps its last version, and the forecast is safe in the record |
 | `bundle.tar.gz: FAILED` | The release file is not the one `daily.yml` names | Do not bypass. Rebuild and re-release |
 | `will not write` a day | That day already has a forecast | Nothing. The ledger refuses second versions by design |
 | `does not follow the entry before it` | The ledger was edited | Restore the file from git history |
@@ -93,6 +102,14 @@ A missed day stays missing. Never back-fill the ledger: its value is that every 
   SHA-256 written in `daily.yml`.
 - Workflows ask for the least permission each job needs. The forecast job can push and open issues; the site job can
   deploy Pages; the rest only read. Third-party actions are pinned to commits.
-- The `record` branch refuses force pushes and deletion. The hash chain shows that an entry was changed. It cannot stop
-  an owner from rebuilding the whole chain, so anyone relying on it should keep a copy of a recent hash.
+- The `record` branch refuses force pushes and deletion. The hash chain shows a change to any entry that has another after
+  it. It does not show a change to the newest entry, or that the newest was removed. The git history does, and the daily job
+  checks it. This prints nothing if no commit ever changed or removed a forecast:
+
+  ```sh
+  git log --diff-filter=DMRT --name-status origin/record -- '2*'
+  ```
+
+  An owner could still lift the protection and rewrite the whole branch, and neither check would show it. Anyone relying on the
+  record should keep a copy of a recent hash.
 - SQL typed on the website runs in the visitor's own browser, on public data.

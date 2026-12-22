@@ -14,6 +14,9 @@ const GROUP_NAMES: Record<string, string> = {
 const cut = (draw: number, load: number) =>
   load <= 0 || draw >= load ? 0 : Math.max(1, Math.ceil(4 * (1 - draw / load)));
 
+/** Each cell sits at its own clock hour, so rows stay in line on days when only some clocks change. */
+const at = (epoch: number, tz: string) => ({ gridColumn: localHour(epoch, tz) + 1, gridRow: 1 });
+
 const calls = (c: Call) => c.draw.filter((d) => d < c.load).length;
 
 function Say({ call, tz }: { call: Call; tz: string }) {
@@ -38,6 +41,7 @@ function Row(props: { meta: RegionMeta; call: Call; open: boolean; toggle: () =>
         {call.draw.map((d, i) => (
           <i
             key={call.hours[i]}
+            style={at(call.hours[i], meta.tz)}
             data-cut={cut(d, call.load)}
             title={`${clock(call.hours[i], meta.tz)}: ${pct(call.load ? d / call.load : 0)} of the load may run`}
           />
@@ -56,12 +60,13 @@ function LeftOut({ codes, names }: { codes: Record<string, string>; names: Map<s
       .filter((c) => codes[c] === why)
       .map((c) => names.get(c) ?? c)
       .join(", ");
-  const [faulty, late] = [list("faulty"), list("late")];
-  if (!faulty && !late) return null;
+  const [faulty, late, short] = [list("faulty"), list("late"), list("uncalibrated")];
+  if (!faulty && !late && !short) return null;
   return (
     <p className="leftout">
       {faulty && `No forecast for ${faulty}: too much of the past week's demand data is missing or faulty. `}
-      {late && `No forecast for ${late}: yesterday's demand data had not arrived.`}
+      {late && `No forecast for ${late}: its demand or weather data had not arrived. `}
+      {short && `No forecast for ${short}: its data came back too recently to calibrate one.`}
     </p>
   );
 }
@@ -143,7 +148,9 @@ export function Board({ live, regions }: { live: Live; regions: RegionMeta[] }) 
           <span>Local hour</span>
           <span className="cells">
             {issue.regions[shown[0].code].hours.map((h) => (
-              <span key={h}>{localHour(h, shown[0].tz) % 6 === 0 ? clock(h, shown[0].tz) : ""}</span>
+              <span key={h} style={at(h, shown[0].tz)}>
+                {localHour(h, shown[0].tz) % 6 === 0 ? clock(h, shown[0].tz) : ""}
+              </span>
             ))}
           </span>
           <span>Deepest cut leaves</span>

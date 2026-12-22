@@ -283,8 +283,7 @@ button.row:hover,
 }
 .cells {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-template-columns: repeat(24, 1fr);
   gap: 2px;
   height: 1.42rem;
 }
