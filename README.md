@@ -172,10 +172,7 @@ The test years are used up, so each of these ideas will also be judged on the li
 
 ## How it was made
 
-I built this with [Claude Code](https://claude.com/claude-code), Anthropic's coding agent (Claude Opus 5.6). It wrote most of the
-code and text and ran the experiments under rules fixed before the results were known, with
-[one exception](docs/decisions.md#an-unfair-comparison-found-late). Separate Claude sessions reviewed it and
-[recomputed the results](docs/testing.md#does-someone-else-get-the-same-numbers). No outside expert has.
+This is an AI-assisted portfolio project. The benchmark uses real historical data and hypothetical jobs. No utility or customer deployment is implied.
 
 Demand data: US Energy Information Administration. Weather forecasts: National Weather Service, archived by the
 [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/). Code: [MIT](LICENSE).
