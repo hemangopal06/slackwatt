@@ -172,7 +172,7 @@ The test years are used up, so each of these ideas will also be judged on the li
 
 ## How it was made
 
-This is an AI-assisted portfolio project. The benchmark uses real historical data and hypothetical jobs. No utility or customer deployment is implied.
+This is an AI-assisted portfolio project. The benchmark uses real historical data and hypothetical data center loads. No utility or customer deployment is implied.
 
 Demand data: US Energy Information Administration. Weather forecasts: National Weather Service, archived by the
 [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/). Code: [MIT](LICENSE).
