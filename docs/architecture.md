@@ -77,7 +77,7 @@ gantt
 
 | Module | Job |
 | --- | --- |
-| `ingest/eia930.py`, `ingest/mos.py` | Download and parse the two sources |
+| `ingest/eia930.py`, `ingest/mos.py` | Download and parse the sources |
 | `clean.py` | Flag and repair reporting errors in demand |
 | `features.py`, `calendar.py` | Features, each tied to when it became known |
 | `models.py`, `neural.py` | The forecasters |

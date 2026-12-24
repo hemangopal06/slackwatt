@@ -160,13 +160,15 @@ def issue(
     except (SourceError, httpx.HTTPError) as e:
         print(f"{type(e).__name__}: {e}")
         raise typer.Exit(75) from e
-    body = live.entry(fc, terms, day, live.eastern_now().astimezone(UTC), ident, left_out)
+    backup = live.from_backup(demand, today)
+    body = live.entry(fc, terms, day, live.eastern_now().astimezone(UTC), ident, left_out, backup)
     ledger.verify(record)
     if dry_run:
         print(json.dumps(body)[:400])
         return
     path = ledger.append(record, body)
     print(f"issued {day} for {len(body['regions'])} regions: {path}; left out: {left_out}")
+    print(f"Hours of demand that EIA's file lacked and its other service had: {body['backup']}")
 
 
 @app.command()
@@ -179,7 +181,7 @@ def export(out: Path = SITE, record: Path = RECORD, outcomes: bool = True) -> No
     from slackwatt import live
 
     if outcomes:
-        demand = live.fetch_demand(raw_dir() / "eia930", datetime.now(UTC).date())
+        demand = live.fetch_demand(raw_dir() / "eia930", live.data_day())
     else:
         schema = {"ba": pl.String(), "valid": pl.Datetime("us")}
         schema |= {"demand": pl.Float64(), "operator_forecast": pl.Float64()}

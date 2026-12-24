@@ -1,6 +1,6 @@
 [project]
 name = "slackwatt"
-version = "0.1.0"
+version = "0.2.0"
 description = "Live, calibrated day-ahead forecasts of US grid tightness, and how much flexible load they let you connect."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

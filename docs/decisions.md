@@ -137,6 +137,19 @@ from, they would still have missed both in 2025 and 2026. [results.md](results.m
 Beating the operators is not on the list. Their corrected forecasts were closer in the test years, and the model has not changed since. The
 site shows the two errors side by side.
 
+## A second source for demand, added on 24 December 2026
+
+The first missed day came early. On 23 December EIA's daily file stopped a day short, ten runs found no fresh demand, and there is no
+forecast for the 24th. It counts as missed, and it will stay that way.
+
+EIA's own grid monitor page shows the same figures from another service, which had the missing day. Since 24 December the daily job uses it for
+hours that the file lacks, under [four rules](data.md#when-eias-file-has-gaps). I decided this before any live day was scored, and it went live
+shortly after the first two scores came in. The model, the loads and the five targets are the same as before. What can change is which regions
+get a forecast: one with old gaps in the file may come back sooner.
+
+EIA does not document this service, and its documented one needs an account and a key. If the service changes or goes away, the job works
+as it did before, without a backup.
+
 ## The system
 
 | Decision | Why | Given up |

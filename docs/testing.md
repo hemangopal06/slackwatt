@@ -1,11 +1,11 @@
 # Testing
 
 ```sh
-uv run pytest -n auto                          # 138 tests; no downloads needed
+uv run pytest -n auto                          # 154 tests; no downloads needed
 cd web && npm test                             # 25 unit tests of the browser code
 npm run build && npm run e2e                   # 14 browser tests, each at desktop and phone size; needs `slackwatt export` first
 uv run scripts/recheck.py                      # headline numbers again, from the public data only
-uv run python scripts/mutate.py                # 80 deliberate bugs in the Python code and the daily job
+uv run python scripts/mutate.py                # 90 deliberate bugs in the Python code and the daily job
 uv run python scripts/mutate_web.py            # 37 in the website; needs what the browser tests need
 uv run python scripts/benchmark.py             # needs the model bundle and the data
 ```
@@ -27,6 +27,7 @@ engine of Firefox, at desktop size, and in Safari's, as an iPhone.
 | [Whole study](../tests/test_report.py) | A broken path from forecasts to published numbers. It runs on a made-up grid where the right ranking is known |
 | [Daily run](../tests/test_pipeline.py) | Train, package, forecast, record, score and export, end to end. Also late data, faulty data, a source that is down and an altered model file |
 | [Timer and daily job](../tests/test_schedule.py) | A start before the data are there or after the day has begun, a day that goes missing without an alarm, or a timer that stops or never pauses. The shell text of the workflows is run as it is, with a fixed clock |
+| [Gaps](../tests/test_gaps.py) | A backup source that overrides EIA's file, adds hours not known yet, or is trusted when its clock or units are off. The [daily run](../tests/test_pipeline.py) also checks that a file one day short gives the same forecast as a whole one |
 | [Targets](../tests/test_trial.py) | A target changed after its results began to arrive, a late forecast that counts as on time, or a figure that differs from the one worked out by hand |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
 | [Documents](../tests/test_docs.py) | A finding in the README, the methods, the decisions or the model card that does not match the study, or a formula or chart that GitHub cannot draw |
@@ -58,7 +59,7 @@ The sessions also questioned the wording of findings, and the README and the web
 ## Would the tests notice?
 
 `scripts/mutate.py` plants one plausible bug at a time in a copy of the code, such as a lag shortened by a day or a margin cut
-in half, and checks that the named tests fail. Of the 80, 12 are in the workflows of the daily job. All are caught. Three were not at first, and each showed which test was
+in half, and checks that the named tests fail. Of the 90, 12 are in the workflows of the daily job. All are caught. Three were not at first, and each showed which test was
 missing or too weak. For example, nothing checked that the average of the two forecasts used both of them.
 
 One browser test had the same weakness. It compared the width of the page with that of the window, to catch sideways scrolling. On a phone the
@@ -100,6 +101,21 @@ counts the days when it is opened, and the job has [a timer of its own](operatio
 
 GitHub's machines also showed a mistake that the tests on a laptop had missed. Their `date` command ignores a short name for the time zone,
 so in the evening the timer would have asked for the wrong day. The tests now use the `date` of the machine they run on.
+
+Both had their first real case within two days. On 23 December EIA's file [stopped a day short](data.md#when-eias-file-has-gaps). Ten runs found
+no fresh demand, the first one after 01:30 UTC opened [an issue](https://github.com/hemangopal06/slackwatt/issues/2), and the website
+counted the missed day. On 24 December the file was whole. The timer started the daily job at 18:23 UTC, and the forecast for the 25th was on
+record at 18:26.
+
+The backup source that came out of this was rehearsed with the daily job's own command, on the real data of 24 December. None of these forecasts
+was published:
+
+| What was done | What happened |
+| --- | --- |
+| The file was used as it was | 21 regions, as in the forecast published that day. In 19 of them, every hourly median was within 0.1% of the published one. The other two have old gaps, which the service filled. They moved by up to 2.3% and 5.6% |
+| The last day was cut from the file | The same 21 regions, within 0.1% of the forecast made with the whole file. The exception was one region, by up to 1.6%, where the operator had revised its own forecast since the morning |
+| The same, with the service switched off | The job reported late data and issued nothing, as on 23 December |
+| The data were cut to what the file held on 23 December | 21 regions. With this source, the missed day would have had a forecast |
 
 ## Speed
 

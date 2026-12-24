@@ -1,11 +1,15 @@
-"""Hourly demand and operators' own day-ahead forecasts, from EIA Form 930 bulk files."""
+"""Hourly demand and operators' own day-ahead forecasts, from EIA Form 930.
+
+EIA's bulk files are the source. A data service of EIA's can fill their gaps in recent weeks.
+"""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Sequence
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import httpx
@@ -18,6 +22,8 @@ from slackwatt.regions import REGIONS
 log = logging.getLogger(__name__)
 
 URL = "https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_{}.csv"
+# What EIA's own grid monitor page reads. It needs no key, but EIA does not document it.
+SERVICE = "https://www.eia.gov/electricity/930-api/region_data/series_data"
 
 
 def periods(first: date, last: date) -> list[str]:
@@ -82,3 +88,44 @@ def read(paths: Iterable[Path]) -> pl.DataFrame:
     """  # noqa: S608 - column names are constants; values are bound parameters
     out: pl.DataFrame = con.sql(query, params={"files": files, "codes": list(REGIONS)}).pl()
     return out
+
+
+def recent(first: datetime, last: datetime) -> pl.DataFrame:
+    """The columns of `read` for the hours that start from `first` to `last`, from the service."""
+    hour = timedelta(hours=1)
+    ask = {"type[0]": "D", "type[1]": "DF", "frequency": "hourly", "timezone": "UTC"}
+    ask |= {f"respondent[{i}]": code for i, code in enumerate(REGIONS)}
+    # It stamps hours by their end, like the files.
+    ask |= {"start": f"{first + hour:%m%d%Y %H:%M:%S}", "end": f"{last + hour:%m%d%Y %H:%M:%S}"}
+    transport = httpx.HTTPTransport(retries=3)
+    headers = {"User-Agent": USER_AGENT}
+    timeout = httpx.Timeout(60, connect=10)  # a backup must not use up the job's time
+    with httpx.Client(timeout=timeout, transport=transport, headers=headers) as client:
+        r = client.get(SERVICE, params=ask)
+        r.raise_for_status()
+    try:
+        rows = [
+            (
+                s["RESPONDENT_ID"],
+                datetime.strptime(end, "%m/%d/%Y %H:%M:%S") - hour,
+                s["TYPE_ID"],
+                None if mw is None else float(mw),
+            )
+            for part in r.json()
+            for s in part["data"]
+            for end, mw in zip(s["VALUES"]["DATES"], s["VALUES"]["DATA"], strict=True)
+        ]
+    except (KeyError, TypeError, ValueError) as e:
+        raise SourceError(f"EIA's data service has changed its answers: {e!r}") from e
+    schema: dict[str, Any] = {"ba": pl.String, "valid": pl.Datetime("us"), "type": pl.String}
+    schema["mw"] = pl.Float64
+    mw = pl.col("mw")
+    return (
+        pl.DataFrame(rows, schema=schema, orient="row")
+        .group_by("ba", "valid")
+        .agg(
+            mw.filter(pl.col("type") == "D").first().alias("demand_raw"),
+            mw.filter(pl.col("type") == "DF").first().alias("operator_forecast"),
+        )
+        .sort("ba", "valid")
+    )

@@ -6,6 +6,9 @@ regions whose inputs are late. After that it leaves them out, up to four of the 
 missing, nothing is issued: a gap in the record is honest, a forecast that pretends to be fresh is
 not.
 However late a run starts, it uses the same hours of demand and the same weather run.
+
+EIA's daily file can stop a day short: on 23 December 2026 it did, and the 24th has no forecast.
+Since then a second service of EIA's fills the hours that the file lacks.
 """
 
 from __future__ import annotations
@@ -44,8 +47,11 @@ MAX_MISSING = 3  # hours of yesterday that may not have arrived; they add 0.06 p
 MAX_REJECTED = 0.1  # share of a region's readings that may be missing or rejected over a week
 WEEK = 168
 WEATHER_SECONDS = 600  # an archive that hangs must not use up the job's time
+GAP_DAYS = 35  # how far back gaps are filled: the model looks back 28 days, cleaning a bit further
+AGREE = 0.02  # EIA's two sources agree on an hour if they are this close
+TRUST = 0.8  # share of hours on which they must agree before one fills the other's gaps
 EASTERN = ZoneInfo("America/New_York")  # the first of the 22 regions to reach midnight
-DATA_HOUR = 11  # Eastern; EIA's file with all of yesterday comes shortly before
+DATA_HOUR = 11  # Eastern; by then operators have corrected yesterday and EIA's file is out
 PUBLISHED = ("q05", "q50", "q95")
 
 
@@ -75,11 +81,75 @@ def eastern_now() -> datetime:
     return datetime.now(EASTERN)
 
 
+def data_day() -> date:
+    """The day before this one is the newest whose demand can be trusted to be final."""
+    return (eastern_now() - timedelta(hours=DATA_HOUR)).date()
+
+
+def midnights(day: date) -> pl.DataFrame:
+    """When `day` begins in each region, in UTC."""
+    starts = [
+        datetime.combine(day, time(0), ZoneInfo(r.tz)).astimezone(UTC).replace(tzinfo=None)
+        for r in REGIONS.values()
+    ]
+    return pl.DataFrame({"ba": list(REGIONS), "midnight": starts})
+
+
 def fetch_demand(raw: Path, today: date) -> pl.DataFrame:
-    """Cleaned demand covering the calibration window."""
+    """Cleaned demand through yesterday, covering the calibration window."""
     first = today - history_needed() - timedelta(days=40)
     files = eia930.download(raw, eia930.periods(first, today), refresh=True)
-    return clean_demand(eia930.read(files))
+    demand = eia930.read(files)
+    try:
+        start = datetime.combine(today, time(0)) - timedelta(days=GAP_DAYS)
+        more = eia930.recent(start, start + timedelta(days=GAP_DAYS + 2))
+    except (SourceError, httpx.HTTPError) as e:
+        log.warning("no backup for EIA's file today: %s: %s", type(e).__name__, e)
+        more = demand.clear()
+    return clean_demand(fill_gaps(demand, more, today))
+
+
+def fill_gaps(demand: pl.DataFrame, more: pl.DataFrame, today: date) -> pl.DataFrame:
+    """Hours that EIA's file lacks, from its other service. `backup` marks demand that came so.
+
+    The file always comes first. Like the file, the additions end with yesterday, and with today
+    for the operators' forecasts. Nothing documents the service, so a change in its units or its
+    clock must not slip in: a region is filled only if the two agree on most hours that both have.
+    """
+    ends = midnights(today).join(midnights(today + timedelta(1)), on="ba", suffix="_next")
+    more = more.join(ends, on="ba").select(
+        "ba",
+        "valid",
+        pl.when(pl.col("valid") < pl.col("midnight")).then("demand_raw").alias("other"),
+        pl.when(pl.col("valid") < pl.col("midnight_next")).then("operator_forecast").alias("filed"),
+    )
+    more = more.filter(pl.any_horizontal(pl.col("other", "filed").is_not_null()))
+    mw, other = pl.col("demand_raw"), pl.col("other")
+    same = (other - mw).abs() <= AGREE * mw
+    trusted = (same.count() >= WEEK).over("ba") & (same.mean() >= TRUST).over("ba")
+    both = demand.join(more, on=["ba", "valid"], how="full", coalesce=True).with_columns(
+        trusted.alias("trusted")
+    )
+    doubtful = both.filter(~pl.col("trusted") & other.is_not_null())["ba"].unique().sort()
+    if len(doubtful):
+        log.warning("EIA's two sources disagree. Gaps stay open in %s", ", ".join(doubtful))
+    use = pl.when("trusted")
+    return (
+        both.with_columns(
+            pl.coalesce(mw, use.then(other)).alias("demand_raw"),
+            pl.coalesce("operator_forecast", use.then("filed")).alias("operator_forecast"),
+            (pl.col("trusted") & mw.is_null() & other.is_not_null()).alias("backup"),
+        )
+        .drop("other", "filed", "trusted")
+        .sort("ba", "valid")
+    )
+
+
+def from_backup(demand: pl.DataFrame, today: date) -> dict[str, int]:
+    """Hours of the 28 days up to yesterday, by region, that EIA's file lacked."""
+    recent = pl.col("valid") >= pl.col("midnight") - timedelta(days=28)
+    used = demand.filter("backup").join(midnights(today), on="ba").filter(recent)
+    return dict(used.group_by("ba").len().sort("ba").iter_rows())
 
 
 def fetch_weather(today: date, days: int = 11) -> pl.DataFrame:
@@ -121,15 +191,11 @@ def check_inputs(
         if sum(r.stations[s] for s in have & {*r.stations}) < MIN_WEATHER
     }
     # Yesterday ends at a different hour in every time zone. Age 1 is its last hour, 24 its first.
-    ends = [
-        datetime.combine(today, time(0), ZoneInfo(r.tz)).astimezone(UTC).replace(tzinfo=None)
-        for r in REGIONS.values()
-    ]
-    age = (pl.col("end") - pl.col("valid")).dt.total_hours()
+    age = (pl.col("midnight") - pl.col("valid")).dt.total_hours()
     # Not `demand`, which also holds the short gaps that cleaning filled in.
     good = pl.col("demand_flag") == "ok"
     counts = (
-        pl.DataFrame({"ba": list(REGIONS), "end": ends})
+        midnights(today)
         .join(demand, on="ba", how="left")
         .group_by("ba")
         .agg(
@@ -220,6 +286,7 @@ def entry(
     issued: datetime,
     model_id: str,
     left_out: dict[str, str] | None = None,
+    backup: dict[str, int] | None = None,
 ) -> ledger.Entry:
     """The ledger body: forecasts and the instruction each region's flexible load receives."""
     if not fc["calibrated"].all():
@@ -250,6 +317,7 @@ def entry(
         "version": __version__,
         "regions": regions,
         "left_out": left_out or {},
+        "backup": {c: n for c, n in (backup or {}).items() if c in regions},
     }
 
 

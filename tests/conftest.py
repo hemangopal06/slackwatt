@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 import numpy as np
 import polars as pl
@@ -11,6 +11,8 @@ import pytest
 from slackwatt.features import with_local_time
 from slackwatt.operators import FILED_EARLY
 from slackwatt.regions import REGIONS, STATIONS
+
+COLUMNS = ["ba", "valid", "demand_raw", "operator_forecast"]
 
 
 def make_demand(start: datetime, end: datetime, seed: int = 0) -> pl.DataFrame:
@@ -28,7 +30,17 @@ def make_demand(start: datetime, end: datetime, seed: int = 0) -> pl.DataFrame:
         filed = (pl.col("demand") * off).shift(-1 if ba in FILED_EARLY else 0)
         frames.append(frame.with_columns(filed.alias("operator_forecast")).drop("day", "hour"))
     cleaning = pl.col("demand").alias("demand_raw"), pl.lit("ok").alias("demand_flag")
-    return pl.concat(frames).select("ba", "valid", "demand", "operator_forecast", *cleaning)
+    more = pl.lit(False).alias("backup")
+    return pl.concat(frames).select("ba", "valid", "demand", "operator_forecast", *cleaning, more)
+
+
+def as_filed(demand: pl.DataFrame, today: date) -> pl.DataFrame:
+    """What EIA's file holds on a normal day: demand to yesterday, operators' forecasts to today."""
+    day = with_local_time(demand).select("ba", "valid", "day")
+    known = demand.join(day, on=["ba", "valid"]).with_columns(
+        pl.when(pl.col("day") < today).then("demand_raw").alias("demand_raw")
+    )
+    return known.filter(pl.col("day") <= today).select(COLUMNS)
 
 
 def make_mos(start: datetime, end: datetime, seed: int = 1) -> pl.DataFrame:

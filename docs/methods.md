@@ -34,7 +34,7 @@ March. Like the study it follows, this uses a record nobody knew at the time. It
 ## What the forecaster may know
 
 The forecast for local day $T$ is issued on day $T-1$, usually between 17:20 and 19:30 UTC. If it comes later that day, it still uses the
-same inputs.
+same hours of demand and the same weather run.
 
 | Input | Latest value used |
 | --- | --- |
@@ -171,7 +171,8 @@ years, and [`backtest_2020_2022.parquet`](../results/backtest_2020_2022.parquet)
   Without those two, the count against the corrected forecasts is 4 to 10, and the operators' lead in headroom is small enough
   to be chance ([results.md](results.md#headroom-by-arm)).
 - The operators' forecasts may not be public in time to use. EIA's bulk file, checked once at 01:36 UTC on 22 December 2026,
-  held them only through the end of 21 December, eight hours after our forecast for the 22nd was due. EIA's other feeds were
-  not checked. Read the arms that use them as what an operator could do.
+  held them only through the end of 21 December, eight hours after our forecast for the 22nd was due. EIA's
+  [other service](data.md#when-eias-file-has-gaps), checked once at 05:08 UTC on 24 December, held them through the end of the 23rd, when the 24th had
+  already begun in the East. Read the arms that use them as what an operator could do.
 - Station weights are rough, hand-set population shares.
 - The test set contains one realization of four years of weather. A 1-in-20-year cold snap may not be in it.

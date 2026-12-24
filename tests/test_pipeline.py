@@ -16,11 +16,11 @@ from slackwatt import bundle, cli, export, ledger, live, trial
 from slackwatt.backtest import QCOLS, to_frame
 from slackwatt.calibrate import MIN_DAYS
 from slackwatt.features import build, weather_paths
-from slackwatt.ingest import SourceError, mos
+from slackwatt.ingest import SourceError, eia930, mos
 from slackwatt.models import Boosted, Vanilla, usable
 from slackwatt.neural import Neural
 from slackwatt.regions import REGIONS, STATIONS
-from tests.conftest import make_demand, make_mos
+from tests.conftest import COLUMNS, as_filed, make_demand, make_mos
 
 DAY = date(2024, 11, 10)
 TERMS = {c: live.Terms(200.0, 1.0, 1e5, 9e4) for c in REGIONS}
@@ -322,6 +322,62 @@ def test_backup_runs_leave_out_late_regions_and_issue_a_day_once(
     another = CliRunner().invoke(cli.app, [*args, "--without-late"])
     assert (another.exit_code, "already on record" in another.output) == (0, True)
     assert [p.read_bytes() for p in ledger.files(tmp_path)] == [issued]
+
+
+def test_a_file_that_stops_a_day_short(
+    packed: tuple[Path, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As on 23 December 2026, when nothing could be issued."""
+    everything = make_demand(datetime(2024, 7, 1), datetime(2024, 11, 12)).select(COLUMNS)
+    today = DAY - timedelta(1)
+    source: dict[str, pl.DataFrame] = {}
+
+    def recent(first: datetime, last: datetime) -> pl.DataFrame:
+        if "service" not in source:
+            raise httpx.ConnectError("down")
+        return source["service"].filter(pl.col("valid").is_between(first, last))
+
+    monkeypatch.setattr(eia930, "download", lambda *_, **__: [])
+    monkeypatch.setattr(eia930, "read", lambda _: source["file"])
+    monkeypatch.setattr(eia930, "recent", recent)
+    weather = make_mos(datetime(2024, 11, 1), datetime(2024, 11, 10))
+    monkeypatch.setattr(live, "fetch_weather", lambda _: weather)
+    at(12, monkeypatch)
+
+    def issue(name: str) -> tuple[int, str, list[ledger.Entry]]:
+        record = tmp_path / name
+        args = ["issue", "--bundle", str(packed[0]), "--record", str(record)]
+        r = CliRunner().invoke(cli.app, args)
+        return r.exit_code, r.output, list(ledger.entries(record))
+
+    source["file"] = as_filed(everything, today)
+    code, said, (normal,) = issue("a complete file, no service")
+    assert (code, normal["left_out"], normal["backup"]) == (0, {}, {}), said
+
+    source["file"] = as_filed(everything, today - timedelta(1))
+    code, said, nothing = issue("a short file, no service")
+    assert (code, "late: demand for" in said, nothing) == (75, True, [])
+
+    source["service"] = everything
+    code, said, (saved,) = issue("a short file and the service")
+    assert (code, saved["backup"]) == (0, dict.fromkeys(sorted(REGIONS), 24)), said
+    # Same hours of demand, so the same forecast.
+    differ = {k for k in normal if normal[k] != saved[k]}
+    assert differ == {"backup", "hash"}
+
+
+@pytest.mark.parametrize(("hour", "day"), [(0, 8), (10, 8), (11, 9), (23, 9)])
+def test_scores_wait_for_the_operators_corrections(
+    hour: int, day: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The service shows a day at once, but operators correct it until the next morning."""
+    asked = []
+    monkeypatch.setattr(live, "fetch_demand", lambda _, today: asked.append(today))
+    monkeypatch.setattr(export, "hours", lambda _: None)
+    monkeypatch.setattr(export, "live", lambda *_: None)
+    at(hour, monkeypatch)
+    r = CliRunner().invoke(cli.app, ["export", "--out", str(tmp_path), "--record", str(tmp_path)])
+    assert (r.exit_code, asked) == (0, [date(2024, 11, day)])
 
 
 @pytest.mark.parametrize(("hour", "early"), [(0, True), (10, True), (11, False), (23, False)])

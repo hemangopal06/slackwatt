@@ -97,7 +97,7 @@ original, and so does the [SQL console](https://hemangopal06.github.io/slackwatt
 ```sh
 git clone https://github.com/hemangopal06/slackwatt && cd slackwatt
 uv sync --all-extras
-uv run pytest -n auto                 # 138 tests, no downloads needed
+uv run pytest -n auto                 # 154 tests, no downloads needed
 uv run slackwatt --help               # every stage, in order
 ```
 
@@ -118,7 +118,7 @@ training on a laptop. [operations.md](docs/operations.md) has the steps.
 - **For wrong math.** Property-based tests run the solver on random grids. The same cases must agree in Python and TypeScript.
 - **End to end.** A made-up grid runs the whole study and the whole daily job. Browser tests run in the engines of Chrome, Firefox and
   Safari. They cover phones, accessibility, reduced motion, a tampered ledger and missed days.
-- **By breaking it.** Two scripts plant 117 plausible bugs, one at a time: 68 in the Python code, 12 in the daily job's workflows, 37 in the website. Each one makes a test fail.
+- **By breaking it.** Two scripts plant 127 plausible bugs, one at a time: 78 in the Python code, 12 in the daily job's workflows, 37 in the website. Each one makes a test fail.
 - **For honest numbers.** A test fails if the findings above do not match the output of the study.
 - **From outside.** [`recheck.py`](scripts/recheck.py) recomputes 81 headline figures from the published data, without using any of the
   project's code.
@@ -154,7 +154,7 @@ The test years are used up, so each of these ideas will also be judged on the li
 - **Loads sized on recent years.** Each test year was tighter than the one before, so a load sized on all earlier years
   comes out too large.
 - **The operators' forecasts in the average.** That is where the accuracy is, if they are public early enough each day. When I
-  [checked once](docs/methods.md#limits), they were not.
+  [checked twice](docs/methods.md#limits), they were not.
 - **A pretrained model in the average.** Adding Chronos-2 cut the error from 2.95% to 2.87% on
   [every fifth day of 2022](docs/decisions.md#model-choices-from-the-design-years).
 - **Updates during the day,** as new demand and weather arrive.

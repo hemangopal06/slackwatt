@@ -114,11 +114,12 @@ Weather requests go to one of the archive's two addresses. After a failure the j
 The forecast step is stopped after 20 minutes; a normal run takes three. The limit is on the step, not only on the job, because
 GitHub cancels a job that runs over, and a canceled job skips the step that opens the issue.
 
-Each entry in the record names the regions it left out and says why:
+Hours that EIA's file lacks are taken from [another service of EIA's](data.md#when-eias-file-has-gaps). Each entry in the record counts them by
+region, in the field `backup`. It also names the regions it left out and says why:
 
 | Reason | Rule |
 | --- | --- |
-| `late` | More than three hours of its own yesterday have not arrived, or fewer than half of its weather stations, by weight, have this morning's run |
+| `late` | More than three hours of its own yesterday have not arrived from either source, or fewer than half of its weather stations, by weight, have this morning's run |
 | `faulty` | More than a tenth of the past week's readings are missing or were rejected by the cleaning rules. Nobody waits for these. On 2021 to 2026 the rule would have dropped 0.57% of region-days, whose error averaged 8.0% against 3.0% for the rest |
 | `uncalibrated` | Fewer than 60 usable days in the past year, after a very long gap. It returns with the next model bundle |
 
@@ -129,7 +130,9 @@ Three missing hours are tolerated because they cost little. In a trial on nine d
 | --- | --- | --- |
 | `StaleInputsError: late` | Demand or weather has not arrived for the regions named | Nothing. If it lasts days, check EIA's [grid monitor](https://www.eia.gov/electricity/gridmonitor/) or the [weather archive](https://mesonet.agron.iastate.edu/mos/) |
 | `StaleInputsError: too few regions` | More than four regions would be left out | The same |
-| `EIA has not started 2027_Jan_Jun yet` | It is early January or July, and the old file still holds all that is needed for a day or so | Nothing. If the new file stays missing, regions become `late` |
+| `EIA has not started 2027_Jan_Jun yet` | It is early January or July. EIA's other service fills in the new days for up to five weeks | Nothing |
+| `no backup for EIA's file today` | EIA's other service is down or has changed. The job uses the file alone, which is enough on most days | Nothing for a day or two. If it lasts, see what the [grid monitor](https://www.eia.gov/electricity/gridmonitor/) page reads now, and change `SERVICE` in `eia930.py` |
+| `EIA's two sources disagree` | In the regions named, too few hours are the same in both, so gaps stay open there | Compare a day in the file with the grid monitor. The units, the time stamps or a region's code may have changed |
 | The `site` job fails | Usually EIA could not be reached a second time | The next start tries again if the website lacks the newest forecast. To hurry, or after the last one, run `site.yml` by hand. Until then the website keeps its last version, and the forecast is safe in the record |
 | `needs a wait timer of 60 minutes or more` | The setting behind [the timer](#the-timer) is missing | Set it, then start the timer |
 | `Too early for` a day | GitHub started last night's run after midnight | Nothing. If the next line is `There is no forecast for` a day, that day was missed |
