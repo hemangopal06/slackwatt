@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import numpy as np
@@ -342,6 +343,13 @@ def test_a_file_that_stops_a_day_short(
     monkeypatch.setattr(eia930, "recent", recent)
     weather = make_mos(datetime(2024, 11, 1), datetime(2024, 11, 10))
     monkeypatch.setattr(live, "fetch_weather", lambda _: weather)
+    seen, forecast = [], live.forecast
+
+    def watched(model: bundle.Ensemble, demand: pl.DataFrame, *rest: Any) -> pl.DataFrame:
+        seen.append(demand.drop("backup"))
+        return forecast(model, demand, *rest)
+
+    monkeypatch.setattr(live, "forecast", watched)
     at(12, monkeypatch)
 
     def issue(name: str) -> tuple[int, str, list[ledger.Entry]]:
@@ -361,9 +369,12 @@ def test_a_file_that_stops_a_day_short(
     source["service"] = everything
     code, said, (saved,) = issue("a short file and the service")
     assert (code, saved["backup"]) == (0, dict.fromkeys(sorted(REGIONS), 24)), said
-    # Same hours of demand, so the same forecast.
-    differ = {k for k in normal if normal[k] != saved[k]}
-    assert differ == {"backup", "hash"}
+    # The model gets the same demand to the last digit. Its forecasts can still differ a little, as
+    # between any two runs: weather is averaged over stations, and the order of the sum varies.
+    with_whole_file, with_service = seen
+    assert with_service.equals(with_whole_file)
+    assert saved["regions"].keys() == normal["regions"].keys()
+    assert {k for k in normal if normal[k] != saved[k]} <= {"backup", "hash", "regions"}
 
 
 @pytest.mark.parametrize(("hour", "day"), [(0, 8), (10, 8), (11, 9), (23, 9)])

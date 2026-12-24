@@ -27,7 +27,7 @@ engine of Firefox, at desktop size, and in Safari's, as an iPhone.
 | [Whole study](../tests/test_report.py) | A broken path from forecasts to published numbers. It runs on a made-up grid where the right ranking is known |
 | [Daily run](../tests/test_pipeline.py) | Train, package, forecast, record, score and export, end to end. Also late data, faulty data, a source that is down and an altered model file |
 | [Timer and daily job](../tests/test_schedule.py) | A start before the data are there or after the day has begun, a day that goes missing without an alarm, or a timer that stops or never pauses. The shell text of the workflows is run as it is, with a fixed clock |
-| [Gaps](../tests/test_gaps.py) | A backup source that overrides EIA's file, adds hours not known yet, or is trusted when its clock or units are off. The [daily run](../tests/test_pipeline.py) also checks that a file one day short gives the same forecast as a whole one |
+| [Gaps](../tests/test_gaps.py) | A backup source that overrides EIA's file, adds hours not known yet, or is trusted when its clock or units are off. The [daily run](../tests/test_pipeline.py) also checks that with it, a file one day short gives the model the same demand as a whole one |
 | [Targets](../tests/test_trial.py) | A target changed after its results began to arrive, a late forecast that counts as on time, or a figure that differs from the one worked out by hand |
 | [Parity](../tests/test_parity.py) | The Python and TypeScript solvers disagreeing |
 | [Documents](../tests/test_docs.py) | A finding in the README, the methods, the decisions or the model card that does not match the study, or a formula or chart that GitHub cannot draw |
@@ -135,6 +135,9 @@ one warm-up call. The API rows call the application in the same process, so they
 - The first live forecast was made twice: on a Windows laptop at 03:21 UTC and by the daily job on GitHub's Linux machine at 03:47. Every
   hourly instruction was the same. Of 4,320 quantiles, 41 differed, by at most 0.21%. Changing the features in their seventh digit
   moves scattered values just as sharply, because a tree sends a value to one side of a split or the other.
+- Two runs on one computer can differ in the same way, by up to 0.6% on 24 December 2026. The weather of a region is a weighted sum over its
+  stations, and the seventh digit depends on the order of the additions. With those sums held fixed, a file one day short plus the backup source
+  gave the same 4,752 quantiles as the whole file.
 
 ## Security
 
